@@ -22,8 +22,8 @@ self.onmessage = async (event) => {
         Sk.configure({
           output: (text) => { output += text; },
           inputfunTakesPrompt: true,
-          inputfun: (prompt) => {
-            output += prompt ?? "";
+          // Prompt của input() là phần tương tác, không tính vào output cần đối chiếu.
+          inputfun: () => {
             if (inputIndex >= inputLines.length) {
               return Promise.reject(new Error("Chương trình yêu cầu nhiều dữ liệu input hơn testcase cung cấp."));
             }

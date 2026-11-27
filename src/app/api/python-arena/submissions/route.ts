@@ -16,6 +16,25 @@ const schema = z.object({
   })).max(100),
 });
 
+// Danh sách bài đã nộp của chính học viên, dùng để hiển thị nhãn “Đã làm”.
+export const GET = handler(async () => {
+  const user = await requireUser();
+  if (!isDatabaseConfigured()) return json({ submissions: [] });
+  const submissions = await db.pythonArenaSubmission.findMany({
+    where: { userId: user.id },
+    orderBy: { createdAt: "desc" },
+    select: { problemCode: true, submittedCode: true, score: true, createdAt: true },
+  });
+  return json({
+    submissions: submissions.map((item) => ({
+      problemCode: item.problemCode,
+      code: item.submittedCode,
+      score: item.score,
+      submittedAt: item.createdAt.toISOString(),
+    })),
+  });
+});
+
 export const POST = handler(async (req) => {
   const user = await requireUser();
   if (!isDatabaseConfigured()) throw new ApiError("Chưa cấu hình lưu trữ bài nộp", 503);

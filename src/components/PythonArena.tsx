@@ -11,6 +11,11 @@ type TestResult = {
   error?: string;
 };
 
+type SavedCodeInput = {
+  problemCode?: string | null;
+  code?: string | null;
+};
+
 // Lưu riêng lời giải và kết quả testcase của từng bài để chuyển bài không mất code,
 // và có thể nộp cả nhóm article cùng lúc.
 type ProblemAttempt = {
@@ -112,6 +117,7 @@ export default function PythonArena({
   const [interactiveCheck, setInteractiveCheck] = useState<{
     index: number;
     passed: boolean;
+    input: string;
     expected: string;
     actual: string;
   } | null>(null);
@@ -124,6 +130,7 @@ export default function PythonArena({
   const interactiveProgramOutputRef = useRef("");
   const interactiveInputLinesRef = useRef<string[]>([]);
   const interactiveInputIndexRef = useRef(0);
+  const interactiveUsedInputsRef = useRef<string[]>([]);
   const problem = problems.find(({ id }) => id === selectedId) ?? problems[0];
   // Code hiển thị luôn lấy từ attempt đã lưu (hoặc draft nạp từ server) của bài đang mở.
   const code = problem ? attempts[problem.id]?.code ?? problem.starterCode : "";
@@ -192,8 +199,11 @@ export default function PythonArena({
     setResultTab("problems");
   }, [sessionExpired, running, collectionLabel]);
 
-  const markSavedCodes = useCallback((codes: string[]) => {
-    const valid = codes.filter(Boolean);
+  // Chỉ đánh dấu “Đã làm” khi có code đã nộp thành công, không đánh dấu bản lưu đang soạn.
+  const markSavedCodes = useCallback((items: SavedCodeInput[]) => {
+    const valid = items
+      .filter((item) => !!item.problemCode && !!item.code?.trim())
+      .map((item) => item.problemCode as string);
     if (valid.length === 0) return;
     setSavedCodes((current) => {
       if (valid.every((code) => current.has(code))) return current;
@@ -202,6 +212,30 @@ export default function PythonArena({
       return next;
     });
   }, []);
+
+  const loadSubmittedCodes = useCallback(async (signal?: AbortSignal) => {
+    if (!loggedIn) {
+      setSavedCodes(new Set());
+      return;
+    }
+    const response = await fetch("/api/python-arena/submissions", { signal });
+    const payload = await response.json() as { submissions?: SavedCodeInput[]; error?: string };
+    if (!response.ok) throw new Error(payload.error ?? "Không tải được bài đã nộp.");
+    if (signal?.aborted) return;
+    markSavedCodes(payload.submissions ?? []);
+  }, [loggedIn, markSavedCodes]);
+
+  useEffect(() => {
+    if (!loggedIn) {
+      setSavedCodes(new Set());
+      return;
+    }
+    const controller = new AbortController();
+    void loadSubmittedCodes(controller.signal).catch(() => {
+      // Không chặn học viên làm bài nếu không tải được danh sách bài đã nộp.
+    });
+    return () => controller.abort();
+  }, [loggedIn, loadSubmittedCodes]);
 
   const loadSavedArticleResult = useCallback(async (articleId: string, signal?: AbortSignal) => {
     if (!loggedIn) {
@@ -215,7 +249,7 @@ export default function PythonArena({
     if (!signal?.aborted) {
       const valid = submission && Array.isArray(submission.answers) ? submission : null;
       setSavedArticleResult(valid);
-      if (valid) markSavedCodes(valid.answers.map((answer) => answer.problemCode));
+      if (valid) markSavedCodes(valid.answers);
     }
   }, [loggedIn, markSavedCodes]);
 
@@ -226,7 +260,6 @@ export default function PythonArena({
     const payload = await response.json() as { drafts?: SavedProblemDraft[]; error?: string };
     if (!response.ok) throw new Error(payload.error ?? "Không tải được bài đã lưu.");
     if (signal?.aborted || !Array.isArray(payload.drafts)) return;
-    markSavedCodes(payload.drafts.map((draft) => draft.problemCode));
     const draftByCode = new Map(payload.drafts.map((draft) => [draft.problemCode, draft.code]));
     setAttempts((current) => {
       const next = { ...current };
@@ -241,7 +274,7 @@ export default function PythonArena({
       }
       return next;
     });
-  }, [loggedIn, problems, markSavedCodes]);
+  }, [loggedIn, problems]);
 
   const saveDrafts = useCallback(async (items: { problemCode: string; code: string }[]) => {
     if (!loggedIn || items.length === 0) return;
@@ -255,8 +288,7 @@ export default function PythonArena({
     if (!response.ok) {
       throw new Error(response.data?.error ?? "Không lưu được bài đã làm.");
     }
-    markSavedCodes(payload.map((item) => item.problemCode));
-  }, [loggedIn, markSavedCodes]);
+  }, [loggedIn]);
 
   useEffect(() => {
     if (!selectedArticleId || !loggedIn) {
@@ -332,6 +364,7 @@ export default function PythonArena({
     interactiveProgramOutputRef.current = "";
     interactiveInputLinesRef.current = [];
     interactiveInputIndexRef.current = 0;
+    interactiveUsedInputsRef.current = [];
   }
 
   function appendInteractiveOutput(text: string, isEcho = false) {
@@ -583,6 +616,7 @@ export default function PythonArena({
         setInteractiveCheck({
           index: caseIndex,
           passed: normalizeOutput(actual) === normalizeOutput(selectedCase.expected),
+          input: interactiveUsedInputsRef.current.join("\n"),
           expected: selectedCase.expected,
           actual,
         });
@@ -612,6 +646,7 @@ export default function PythonArena({
     event.preventDefault();
     if (inputPrompt === null || !workerRef.current) return;
     appendInteractiveOutput(`${inputPrompt}${inputValue}\n`, true);
+    interactiveUsedInputsRef.current.push(inputValue);
     workerRef.current.postMessage({ type: "stdin", value: inputValue });
     setInputPrompt(null);
     setInputValue("");
@@ -650,7 +685,7 @@ export default function PythonArena({
     }
     const score = typeof response.data?.score === "number" ? response.data.score : 0;
     const maxScore = typeof response.data?.maxScore === "number" ? response.data.maxScore : item.points;
-    markSavedCodes([item.code]);
+    markSavedCodes([{ problemCode: item.code, code: itemCode }]);
     return { score, maxScore, recordUpdated: !!response.data?.recordUpdated };
   }
 
@@ -679,7 +714,7 @@ export default function PythonArena({
       const totalScore = typeof response.data?.totalScore === "number" ? response.data.totalScore : 0;
       const maxScore = typeof response.data?.maxScore === "number" ? response.data.maxScore : 0;
       const prefix = early ? "Đã nộp sớm" : "Đã nộp";
-      markSavedCodes(answers.map((answer) => answer.problemCode));
+      markSavedCodes(answers);
       setGroupSubmissionMessage(
         response.data?.recordUpdated
           ? `${prefix} ${answers.length} bài: ${totalScore}/${maxScore} điểm nhóm, kèm code từng bài.`
@@ -1417,19 +1452,31 @@ export default function PythonArena({
                             <button type="submit" className="btn-secondary btn-sm">Gửi</button>
                           </form>
                         )}
-                        {interactiveCheck && !interactiveCheck.passed && (
-                          <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-                            <div>
-                              <p className="font-bold text-white/60">Output mong đợi</p>
-                              <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-black/25 p-2 font-mono">
-                                {normalizeOutput(interactiveCheck.expected).trimEnd() || "(không có)"}
-                              </pre>
-                            </div>
-                            <div>
-                              <p className="font-bold text-white/60">Output của bạn</p>
-                              <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-rose-400/10 p-2 font-mono text-rose-200">
-                                {normalizeOutput(interactiveCheck.actual).trimEnd() || "(không có output)"}
-                              </pre>
+                        {interactiveCheck && (
+                          <div className="mt-3 border-t border-white/10 pt-3">
+                            <p className="text-xs font-bold text-emerald-300">
+                              Input đã dùng:{" "}
+                              <span className="font-mono font-normal text-white/80">
+                                {interactiveCheck.input.replace(/\n/g, " ↵ ") || "(không có)"}
+                              </span>
+                            </p>
+                            <div className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                              <div>
+                                <p className="font-bold text-white/60">Output mong đợi</p>
+                                <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-black/25 p-2 font-mono">
+                                  {normalizeOutput(interactiveCheck.expected).trimEnd() || "(không có)"}
+                                </pre>
+                              </div>
+                              <div>
+                                <p className="font-bold text-white/60">Output của bạn</p>
+                                <pre className={`mt-1 whitespace-pre-wrap rounded-lg p-2 font-mono ${
+                                  interactiveCheck.passed
+                                    ? "bg-emerald-400/10 text-emerald-200"
+                                    : "bg-rose-400/10 text-rose-200"
+                                }`}>
+                                  {normalizeOutput(interactiveCheck.actual).trimEnd() || "(không có output)"}
+                                </pre>
+                              </div>
                             </div>
                           </div>
                         )}
