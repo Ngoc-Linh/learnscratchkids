@@ -15,6 +15,11 @@ export const DELETE = handler(async (_req, ctx: { params: Promise<{ id: string }
   if (exam) {
     throw new ApiError(`Không thể xóa nhóm vì có bài đang được dùng trong kỳ thi “${exam.title}”`, 409);
   }
+  const article = (await db.pythonPracticeArticle.findMany({ select: { title: true, problemIds: true } }))
+    .find((item) => Array.isArray(item.problemIds) && item.problemIds.some((problemId) => problemIds.includes(String(problemId))));
+  if (article) {
+    throw new ApiError(`Không thể xóa nhóm vì có bài đang được dùng trong nhóm bài tập “${article.title}”`, 409);
+  }
   const problemCodes = existing.problems.map(({ code }) => code);
   if (problemCodes.length > 0) {
     const submission = await db.pythonArenaSubmission.findFirst({

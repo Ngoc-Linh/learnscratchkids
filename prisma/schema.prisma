@@ -25,23 +25,24 @@ enum CourseTrack {
 }
 
 model User {
-  id                     String                  @id @default(uuid())
-  phone                  String?                 @unique
-  email                  String?                 @unique
-  name                   String
-  passwordHash           String
-  role                   UserRole                @default(USER)
-  isActive               Boolean                 @default(true)
-  stars                  Int                     @default(0)
-  createdAt              DateTime                @default(now())
-  enrollments            Enrollment[]
-  projects               Project[]
-  comments               Comment[]
-  hearts                 Heart[]
-  votes                  Vote[]
-  submissions            Submission[]
-  redemptions            Redemption[]
-  pythonArenaSubmissions PythonArenaSubmission[]
+  id                       String                    @id @default(uuid())
+  phone                    String?                   @unique
+  email                    String?                   @unique
+  name                     String
+  passwordHash             String
+  role                     UserRole                  @default(USER)
+  isActive                 Boolean                   @default(true)
+  stars                    Int                       @default(0)
+  createdAt                DateTime                  @default(now())
+  enrollments              Enrollment[]
+  projects                 Project[]
+  comments                 Comment[]
+  hearts                   Heart[]
+  votes                    Vote[]
+  submissions              Submission[]
+  redemptions              Redemption[]
+  pythonArenaSubmissions   PythonArenaSubmission[]
+  pythonArticleSubmissions PythonArticleSubmission[]
 }
 
 model Student {
@@ -256,6 +257,40 @@ model PythonArenaSubmission {
 
   @@unique([userId, problemCode])
   @@index([userId, score])
+}
+
+// Nhóm bài tập dạng article, hiển thị trong tab "Bài tập" giống như kỳ thi.
+model PythonPracticeArticle {
+  id              String                    @id @default(uuid())
+  code            String                    @unique
+  title           String
+  category        String
+  durationMinutes Int
+  problemIds      Json
+  description     String                    @db.Text
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+  submissions     PythonArticleSubmission[]
+
+  @@index([createdAt])
+}
+
+// Kết quả nộp cả nhóm bài: tổng điểm + code/điểm của từng bài trong nhóm.
+model PythonArticleSubmission {
+  id         String                @id @default(uuid())
+  userId     String
+  articleId  String
+  totalScore Int
+  maxScore   Int
+  elapsedMs  Int
+  answers    Json
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @updatedAt
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article    PythonPracticeArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, articleId])
+  @@index([userId, totalScore])
 }
 
 model Redemption {

@@ -43,6 +43,10 @@ type ExamForm = {
   description: string;
 };
 
+// Nhóm bài tập (article) dùng cùng cấu trúc với kỳ thi.
+type ManagedArticle = ManagedExam;
+type ArticleForm = ExamForm;
+
 const emptyProblem = (groupId: string): ProblemForm => ({
   code: "",
   title: "",
@@ -66,6 +70,8 @@ const emptyExam = (): ExamForm => ({
   description: "",
 });
 
+const emptyArticle = (): ArticleForm => emptyExam();
+
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
@@ -73,16 +79,20 @@ function getErrorMessage(error: unknown, fallback: string) {
 export default function PythonArenaManager({
   groups,
   exams,
+  articles,
 }: {
   groups: ManagedGroup[];
   exams: ManagedExam[];
+  articles: ManagedArticle[];
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"problems" | "exams">("problems");
+  const [tab, setTab] = useState<"problems" | "exams" | "articles">("problems");
   const [problemId, setProblemId] = useState<string | null>(null);
   const [problemForm, setProblemForm] = useState<ProblemForm>(() => emptyProblem(groups[0]?.id ?? ""));
   const [examId, setExamId] = useState<string | null>(null);
   const [examForm, setExamForm] = useState<ExamForm>(emptyExam);
+  const [articleId, setArticleId] = useState<string | null>(null);
+  const [articleForm, setArticleForm] = useState<ArticleForm>(emptyArticle);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -119,6 +129,21 @@ export default function PythonArenaManager({
       durationMinutes: String(exam.durationMinutes),
       problemIds: exam.problemIds,
       description: exam.description,
+    });
+    setError("");
+    setMessage("");
+  }
+
+  function editArticle(article: ManagedArticle) {
+    setTab("articles");
+    setArticleId(article.id);
+    setArticleForm({
+      code: article.code,
+      title: article.title,
+      category: article.category,
+      durationMinutes: String(article.durationMinutes),
+      problemIds: article.problemIds,
+      description: article.description,
     });
     setError("");
     setMessage("");
@@ -198,7 +223,35 @@ export default function PythonArenaManager({
     }
   }
 
-  async function removeItem(kind: "problems" | "exams", id: string, label: string) {
+  async function saveArticle(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const body = { ...articleForm, durationMinutes: Number(articleForm.durationMinutes) };
+      const response = await fetch(
+        articleId ? `/api/admin/python-arena/articles/${articleId}` : "/api/admin/python-arena/articles",
+        {
+          method: articleId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Không lưu được nhóm bài tập.");
+      setArticleId(null);
+      setArticleForm(emptyArticle());
+      setMessage(articleId ? "Đã cập nhật nhóm bài tập." : "Đã tạo nhóm bài tập.");
+      router.refresh();
+    } catch (saveError) {
+      setError(getErrorMessage(saveError, "Không lưu được nhóm bài tập."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeItem(kind: "problems" | "exams" | "articles", id: string, label: string) {
     if (!window.confirm(`Bạn có chắc muốn xóa ${label}?`)) return;
     setBusy(true);
     setError("");
@@ -215,6 +268,10 @@ export default function PythonArenaManager({
         setExamId(null);
         setExamForm(emptyExam());
       }
+      if (kind === "articles" && articleId === id) {
+        setArticleId(null);
+        setArticleForm(emptyArticle());
+      }
       setMessage(`Đã xóa ${label}.`);
       router.refresh();
     } catch (deleteError) {
@@ -229,6 +286,7 @@ export default function PythonArenaManager({
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Quản lý nội dung Python">
         {([
           { id: "problems" as const, label: `Bài tập (${problems.length})` },
+          { id: "articles" as const, label: `Nhóm bài tập (${articles.length})` },
           { id: "exams" as const, label: `Kỳ thi (${exams.length})` },
         ]).map((item) => (
           <button
@@ -299,7 +357,7 @@ export default function PythonArenaManager({
             <button type="submit" disabled={busy || groups.length === 0} className="btn-primary">{busy ? "Đang lưu..." : problemId ? "Lưu thay đổi" : "Tạo bài tập"}</button>
           </form>
         </div>
-      ) : (
+      ) : tab === "exams" ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(20rem,0.7fr)]">
           <div className="space-y-3">
             {exams.length === 0 ? <p className="card text-ink/60">Chưa có kỳ thi nào.</p> : exams.map((exam) => (
@@ -349,6 +407,60 @@ export default function PythonArenaManager({
               ))}
             </fieldset>
             <button type="submit" disabled={busy || problems.length === 0} className="btn-primary">{busy ? "Đang lưu..." : examId ? "Lưu thay đổi" : "Tạo kỳ thi"}</button>
+          </form>
+        </div>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(20rem,0.7fr)]">
+          <div className="space-y-3">
+            {articles.length === 0
+              ? <p className="card text-ink/60">Chưa có nhóm bài tập nào. Tạo nhóm để học viên làm theo từng đề như kỳ thi.</p>
+              : articles.map((article) => (
+                <article key={article.id} className="card !p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-display text-xl font-extrabold">{article.code} · {article.title}</h3>
+                      <p className="mt-1 text-sm text-ink/60">{article.category} · {article.durationMinutes} phút · {article.problemIds.length} bài</p>
+                      <p className="mt-2 text-sm">{article.description}</p>
+                      <p className="mt-2 text-xs text-ink/55">{article.problemIds.map((id) => problems.find((problem) => problem.id === id)?.title ?? "Bài đã xóa").join(" · ")}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button type="button" className="btn-ghost btn-sm" onClick={() => editArticle(article)}>Sửa</button>
+                      <button type="button" className="btn-ghost btn-sm !text-rose-700" disabled={busy} onClick={() => removeItem("articles", article.id, `nhóm bài tập “${article.title}”`)}>Xóa</button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+          </div>
+
+          <form onSubmit={saveArticle} className="card space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-extrabold">{articleId ? "Sửa nhóm bài tập" : "Thêm nhóm bài tập"}</h3>
+              {articleId && <button type="button" className="text-sm font-bold text-scratch-700 underline" onClick={() => { setArticleId(null); setArticleForm(emptyArticle()); }}>Hủy sửa</button>}
+            </div>
+            <label className="block text-sm font-bold">Mã nhóm<input required disabled={!!articleId} value={articleForm.code} onChange={(event) => setArticleForm({ ...articleForm, code: event.target.value })} className="input !text-base" /></label>
+            <label className="block text-sm font-bold">Tên nhóm bài tập<input required value={articleForm.title} onChange={(event) => setArticleForm({ ...articleForm, title: event.target.value })} className="input !text-base" /></label>
+            <label className="block text-sm font-bold">Chủ đề<input required value={articleForm.category} onChange={(event) => setArticleForm({ ...articleForm, category: event.target.value })} className="input !text-base" /></label>
+            <label className="block text-sm font-bold">Thời lượng (phút)<input required type="number" min="1" max="360" value={articleForm.durationMinutes} onChange={(event) => setArticleForm({ ...articleForm, durationMinutes: event.target.value })} className="input !text-base" /></label>
+            <label className="block text-sm font-bold">Mô tả<textarea required rows={3} value={articleForm.description} onChange={(event) => setArticleForm({ ...articleForm, description: event.target.value })} className="input !text-base" /></label>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-bold">Bài tập trong nhóm (chọn ít nhất một)</legend>
+              {problems.map((problem) => (
+                <label key={problem.id} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={articleForm.problemIds.includes(problem.id)}
+                    onChange={(event) => setArticleForm({
+                      ...articleForm,
+                      problemIds: event.target.checked
+                        ? [...articleForm.problemIds, problem.id]
+                        : articleForm.problemIds.filter((id) => id !== problem.id),
+                    })}
+                  />
+                  <span>{problem.code} · {problem.title}</span>
+                </label>
+              ))}
+            </fieldset>
+            <button type="submit" disabled={busy || problems.length === 0} className="btn-primary">{busy ? "Đang lưu..." : articleId ? "Lưu thay đổi" : "Tạo nhóm bài tập"}</button>
           </form>
         </div>
       )}

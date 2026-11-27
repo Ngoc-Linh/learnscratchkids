@@ -26,7 +26,7 @@ export default async function AdminPage() {
   if (!user) redirect("/dang-nhap?next=/admin");
   if (user.role !== "ADMIN") notFound();
 
-  const [enrollments, submissions, redemptions, users, guideArticles, pythonGroups, pythonExams, enrollmentCount, trialCount, newTrialCount] = await Promise.all([
+  const [enrollments, submissions, redemptions, users, guideArticles, pythonGroups, pythonExams, pythonArticles, enrollmentCount, trialCount, newTrialCount] = await Promise.all([
     db.enrollment.findMany({ orderBy: { createdAt: "desc" }, take: 100 }),
     db.submission.findMany({
       orderBy: [{ reviewedAt: { sort: "asc", nulls: "first" } }, { updatedAt: "desc" }],
@@ -51,6 +51,7 @@ export default async function AdminPage() {
       },
     }),
     db.pythonArenaExam.findMany({ orderBy: { createdAt: "asc" } }),
+    db.pythonPracticeArticle.findMany({ orderBy: { createdAt: "asc" } }),
     db.enrollment.count(),
     db.enrollment.count({ where: { isTrial: true } }),
     db.enrollment.count({ where: { isTrial: true, status: "NEW" } }),
@@ -201,7 +202,7 @@ export default async function AdminPage() {
           <p className="text-sm font-extrabold uppercase tracking-widest text-scratch-600">Đấu trường</p>
           <h2 className="mt-1 text-3xl">Quản lý bài tập và kỳ thi Python</h2>
           <p className="mt-2 max-w-3xl text-ink/60">
-            Nhập đề từ Word, thêm/sửa/xóa bài tập và quản lý kỳ thi gồm các bài được chọn.
+            Nhập đề từ Word, thêm/sửa/xóa bài tập, gộp bài thành nhóm bài tập (article) và quản lý kỳ thi gồm các bài được chọn.
           </p>
         </div>
         <PythonArenaImporter
@@ -243,6 +244,15 @@ export default async function AdminPage() {
               durationMinutes: exam.durationMinutes,
               problemIds: parsePythonProblemIds(exam.problemIds),
               description: exam.description,
+            }))}
+            articles={pythonArticles.map((article) => ({
+              id: article.id,
+              code: article.code,
+              title: article.title,
+              category: article.category,
+              durationMinutes: article.durationMinutes,
+              problemIds: parsePythonProblemIds(article.problemIds),
+              description: article.description,
             }))}
           />
         </div>

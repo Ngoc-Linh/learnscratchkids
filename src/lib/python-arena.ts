@@ -29,6 +29,9 @@ export type PythonExam = {
   description: string;
 };
 
+// Nhóm bài tập trong tab "Bài tập", cấu trúc giống hệt kỳ thi.
+export type PythonPracticeArticle = PythonExam;
+
 export const PYTHON_PROBLEMS: PythonProblem[] = [
   {
     id: "tong-hai-so",
@@ -107,6 +110,19 @@ export const PYTHON_EXAMS: PythonExam[] = [
     durationMinutes: 20,
     problemIds: ["chan-hay-le", "tong-hai-so"],
     description: "Thử sức với điều kiện và các bài toán số học cơ bản.",
+  },
+];
+
+// Dùng khi chưa có DATABASE_URL để giao diện vẫn có article mẫu như kỳ thi.
+export const PYTHON_PRACTICE_ARTICLES: PythonPracticeArticle[] = [
+  {
+    id: "luyen-tap-python-co-ban",
+    title: "Khởi động Python",
+    code: "BT001",
+    category: "Python cơ bản",
+    durationMinutes: 30,
+    problemIds: ["tong-hai-so", "dien-tich-hinh-chu-nhat"],
+    description: "Tập nhập dữ liệu, phép tính và cách in kết quả qua 2 bài tập.",
   },
 ];
 

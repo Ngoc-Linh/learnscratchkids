@@ -51,6 +51,13 @@ export const DELETE = handler(async (_req, ctx: { params: Promise<{ id: string }
   if (dependentExam) {
     throw new ApiError(`Không thể xóa bài đang được sử dụng trong kỳ thi “${dependentExam.title}”`, 409);
   }
+  const articles = await db.pythonPracticeArticle.findMany({ select: { title: true, problemIds: true } });
+  const dependentArticle = articles.find((article) =>
+    Array.isArray(article.problemIds) && article.problemIds.some((problemId) => problemId === id),
+  );
+  if (dependentArticle) {
+    throw new ApiError(`Không thể xóa bài đang được sử dụng trong nhóm bài tập “${dependentArticle.title}”`, 409);
+  }
   const submissionCount = await db.pythonArenaSubmission.count({ where: { problemCode: existing.code } });
   if (submissionCount > 0) {
     throw new ApiError("Không thể xóa bài đã có kết quả nộp; hãy giữ lại bài để bảo toàn bảng xếp hạng", 409);

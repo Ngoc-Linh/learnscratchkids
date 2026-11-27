@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ApiError, handler, json, readBody, requireUser } from "@/lib/api";
 import { db, isDatabaseConfigured } from "@/lib/db";
+import { gradePythonProblem, upsertProblemSubmission } from "@/lib/python-arena-grading";
 import { findPythonProblemByCode } from "@/lib/python-arena-server";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +16,6 @@ const schema = z.object({
   })).max(100),
 });
 
-function normalizeOutput(value: string) {
-  return value.replace(/\r\n/g, "\n").trimEnd();
-}
-
 export const POST = handler(async (req) => {
   const user = await requireUser();
   if (!isDatabaseConfigured()) throw new ApiError("Chưa cấu hình lưu trữ bài nộp", 503);
@@ -32,41 +29,17 @@ export const POST = handler(async (req) => {
     throw new ApiError("Hãy chạy đầy đủ testcase trước khi nộp bài", 422);
   }
 
-  const passedCount = problem.testCases.reduce((count, testCase, index) => {
-    const result = body.testResults[index];
-    return count + (result && !result.error && normalizeOutput(result.output) === normalizeOutput(testCase.expected) ? 1 : 0);
-  }, 0);
-  const score = Math.floor(problem.points * passedCount / problem.testCases.length);
-  const key = { userId_problemCode: { userId: user.id, problemCode: problem.code } };
-  const existing = await db.pythonArenaSubmission.findUnique({ where: key });
-  const shouldUpdate = !existing ||
-    score > existing.score ||
-    (score === existing.score && body.elapsedMs < existing.elapsedMs);
-
-  if (shouldUpdate) {
-    if (existing) {
-      await db.pythonArenaSubmission.update({
-        where: key,
-        data: { score, elapsedMs: body.elapsedMs, submittedCode: body.code },
-      });
-    } else {
-      await db.pythonArenaSubmission.create({
-        data: {
-          userId: user.id,
-          problemCode: problem.code,
-          score,
-          elapsedMs: body.elapsedMs,
-          submittedCode: body.code,
-        },
-      });
-    }
-  }
+  const grade = gradePythonProblem(problem, body.testResults);
+  const recordUpdated = await db.$transaction((tx) => upsertProblemSubmission(tx, {
+    userId: user.id,
+    problem,
+    code: body.code,
+    elapsedMs: body.elapsedMs,
+    score: grade.score,
+  }));
 
   return json({
-    score,
-    maxScore: problem.points,
-    passedCount,
-    testCount: problem.testCases.length,
-    recordUpdated: shouldUpdate,
-  }, shouldUpdate ? 201 : 200);
+    ...grade,
+    recordUpdated,
+  }, recordUpdated ? 201 : 200);
 });

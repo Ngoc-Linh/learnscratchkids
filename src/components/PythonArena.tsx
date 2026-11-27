@@ -1,14 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { sendJson } from "@/lib/client";
-import type { PythonExam, PythonProblem } from "@/lib/python-arena";
+import type { PythonExam, PythonPracticeArticle, PythonProblem } from "@/lib/python-arena";
 import LeaderboardSidebar from "./LeaderboardSidebar";
 
 type TestResult = {
   output: string;
   error?: string;
+};
+
+// Lưu riêng lời giải và kết quả testcase của từng bài để chuyển bài không mất code,
+// và có thể nộp cả nhóm article cùng lúc.
+type ProblemAttempt = {
+  code: string;
+  results: Record<number, TestResult>;
 };
 
 type ArenaSection = "problems" | "exams";
@@ -20,6 +27,24 @@ type LeaderboardEntry = {
   score: number;
   elapsedMs: number;
   solvedCount: number;
+};
+
+type SavedArticleAnswer = {
+  problemCode: string;
+  title?: string;
+  code: string;
+  score: number;
+  maxScore: number;
+  passedCount: number;
+  testCount: number;
+};
+
+type SavedArticleResult = {
+  totalScore: number;
+  maxScore: number;
+  elapsedMs: number;
+  updatedAt?: string;
+  answers: SavedArticleAnswer[];
 };
 
 function formatDuration(totalSeconds: number) {
@@ -39,27 +64,34 @@ function normalizeOutput(value: string) {
 export default function PythonArena({
   problems,
   exams,
+  articles = [],
   loggedIn,
   userName,
 }: {
   problems: PythonProblem[];
   exams: PythonExam[];
+  articles?: PythonPracticeArticle[];
   loggedIn: boolean;
   userName?: string;
 }) {
   const [section, setSection] = useState<ArenaSection>("problems");
   const [selectedId, setSelectedId] = useState(problems[0]?.id ?? "");
   const [selectedExamId, setSelectedExamId] = useState<string | null>(null);
+  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
   const [examStartedAt, setExamStartedAt] = useState<number | null>(null);
+  const [articleStartedAt, setArticleStartedAt] = useState<number | null>(null);
   const [practiceStartedAt, setPracticeStartedAt] = useState<number | null>(null);
   const [practiceProblemOpened, setPracticeProblemOpened] = useState(false);
   const [code, setCode] = useState(problems[0]?.starterCode ?? "");
-  const [results, setResults] = useState<Record<number, TestResult>>({});
+  const [attempts, setAttempts] = useState<Record<string, ProblemAttempt>>({});
   const [resultTab, setResultTab] = useState<ResultTab>("testcases");
   const [running, setRunning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [runError, setRunError] = useState("");
   const [submissionMessage, setSubmissionMessage] = useState("");
+  const [groupSubmissionMessage, setGroupSubmissionMessage] = useState("");
+  const [groupSubmitting, setGroupSubmitting] = useState(false);
+  const [savedArticleResult, setSavedArticleResult] = useState<SavedArticleResult | null>(null);
   const [now, setNow] = useState(0);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
@@ -70,15 +102,33 @@ export default function PythonArena({
   const lineCount = code.split("\n").length;
   const problem = problems.find(({ id }) => id === selectedId) ?? problems[0];
   const selectedExam = exams.find(({ id }) => id === selectedExamId);
-  const sessionStartedAt = selectedExam ? examStartedAt : loggedIn ? practiceStartedAt : null;
+  const selectedArticle = articles.find(({ id }) => id === selectedArticleId);
+  const activeCollection = selectedExam ?? selectedArticle;
+  const collectionLabel = selectedExam ? "Kỳ thi" : selectedArticle ? "Bài tập" : "";
+  const sessionStartedAt = activeCollection
+    ? selectedExam ? examStartedAt : articleStartedAt
+    : loggedIn ? practiceStartedAt : null;
   const elapsedMs = sessionStartedAt ? Math.max(0, now - sessionStartedAt) : 0;
-  const examRemainingSeconds = selectedExam && examStartedAt
-    ? Math.max(0, selectedExam.durationMinutes * 60 - Math.floor((now - examStartedAt) / 1000))
+  const remainingSeconds = activeCollection && sessionStartedAt
+    ? Math.max(0, activeCollection.durationMinutes * 60 - Math.floor((now - sessionStartedAt) / 1000))
     : null;
-  const examExpired = examRemainingSeconds === 0;
-  const canRun = !running && (!selectedExam || (!!examStartedAt && !examExpired));
-  const hasCompleteTestRun = !!problem && problem.testCases.length > 0 &&
-    problem.testCases.every((_testCase, index) => results[index] !== undefined);
+  const sessionExpired = !!activeCollection && remainingSeconds === 0 && sessionStartedAt !== null;
+  const canRun = !running && (!activeCollection || (sessionStartedAt !== null && !sessionExpired));
+  const results = problem ? attempts[problem.id]?.results ?? {} : {};
+  const hasCompleteFor = (item?: PythonProblem) => !!item &&
+    item.testCases.length > 0 &&
+    (attempts[item.id]?.code.trim() ?? "") !== "" &&
+    item.testCases.every((_testCase, index) => attempts[item.id]?.results[index] !== undefined);
+  const collectionProblems = activeCollection
+    ? activeCollection.problemIds
+        .map((id) => problems.find((item) => item.id === id))
+        .filter((item): item is PythonProblem => !!item)
+    : [];
+  const allCollectionComplete = !!activeCollection &&
+    collectionProblems.length === activeCollection.problemIds.length &&
+    collectionProblems.every((item) => hasCompleteFor(item)) &&
+    sessionStartedAt !== null && !sessionExpired;
+  const hasCompleteTestRun = hasCompleteFor(problem);
   const passedCount = problem
     ? problem.testCases.reduce((count, testCase, index) => {
         const result = results[index];
@@ -104,12 +154,38 @@ export default function PythonArena({
   }, []);
 
   useEffect(() => {
-    if (!examExpired || !running) return;
+    if (!sessionExpired || !running) return;
     stopWorker();
     setRunning(false);
-    setRunError("Đã hết giờ thi. Các testcase đang chạy đã được dừng.");
+    setRunError(`Đã hết giờ ${collectionLabel.toLowerCase()}. Các testcase đang chạy đã được dừng.`);
     setResultTab("problems");
-  }, [examExpired, running]);
+  }, [sessionExpired, running, collectionLabel]);
+
+  const loadSavedArticleResult = useCallback(async (articleId: string, signal?: AbortSignal) => {
+    if (!loggedIn) {
+      setSavedArticleResult(null);
+      return;
+    }
+    const response = await fetch(`/api/python-arena/article-submissions?articleId=${encodeURIComponent(articleId)}`, { signal });
+    const payload = await response.json() as { submission?: SavedArticleResult | null; error?: string };
+    if (!response.ok) throw new Error(payload.error ?? "Không tải được kết quả đã lưu.");
+    const submission = payload.submission ?? null;
+    if (!signal?.aborted) {
+      setSavedArticleResult(submission && Array.isArray(submission.answers) ? submission : null);
+    }
+  }, [loggedIn]);
+
+  useEffect(() => {
+    if (!selectedArticleId || !loggedIn) {
+      setSavedArticleResult(null);
+      return;
+    }
+    const controller = new AbortController();
+    void loadSavedArticleResult(selectedArticleId, controller.signal).catch(() => {
+      if (!controller.signal.aborted) setSavedArticleResult(null);
+    });
+    return () => controller.abort();
+  }, [selectedArticleId, loggedIn, loadSavedArticleResult]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -144,18 +220,52 @@ export default function PythonArena({
     }
   }
 
-  function selectProblem(id: string, isExamProblem = !!selectedExam) {
+  function setResultsFor(problemId: string, next: Record<number, TestResult> | ((current: Record<number, TestResult>) => Record<number, TestResult>)) {
+    setAttempts((current) => {
+      const attempt = current[problemId] ?? {
+        code: problems.find((item) => item.id === problemId)?.starterCode ?? "",
+        results: {},
+      };
+      return {
+        ...current,
+        [problemId]: {
+          ...attempt,
+          results: typeof next === "function" ? next(attempt.results) : next,
+        },
+      };
+    });
+  }
+
+  function setAttemptCode(problemId: string, value: string) {
+    setAttempts((current) => ({
+      ...current,
+      [problemId]: {
+        // Sửa code thì kết quả testcase cũ không còn phù hợp; bắt đầu chạy lại.
+        code: value,
+        results: {},
+      },
+    }));
+  }
+
+  function resetAttempts(problemIds: string[]) {
+    setAttempts({});
+    for (const problemId of problemIds) {
+      setResultsFor(problemId, {});
+    }
+  }
+
+  function selectProblem(id: string, isCollectionProblem = !!activeCollection) {
     stopWorker();
     const nextProblem = problems.find(({ id: problemId }) => problemId === id);
     if (!nextProblem) return;
     setSelectedId(id);
-    setCode(nextProblem.starterCode);
-    setResults({});
+    setCode(attempts[id]?.code ?? nextProblem.starterCode);
     setResultTab("testcases");
     setRunError("");
     setSubmissionMessage("");
+    setGroupSubmissionMessage("");
     setRunning(false);
-    if (!isExamProblem) {
+    if (!isCollectionProblem) {
       setPracticeProblemOpened(true);
       if (loggedIn) {
         const openedAt = Date.now();
@@ -165,30 +275,44 @@ export default function PythonArena({
     }
   }
 
-  function openExam(examId: string) {
-    const exam = exams.find(({ id }) => id === examId);
-    if (!exam) return;
-    setSelectedExamId(examId);
-    setExamStartedAt(null);
+  function openCollection(kind: "exam" | "article", id: string) {
+    const collection = kind === "exam"
+      ? exams.find((item) => item.id === id)
+      : articles.find((item) => item.id === id);
+    if (!collection) return;
+    if (kind === "exam") {
+      setSelectedExamId(id);
+      setSelectedArticleId(null);
+      setExamStartedAt(null);
+    } else {
+      setSelectedArticleId(id);
+      setSelectedExamId(null);
+      setArticleStartedAt(null);
+    }
     setPracticeProblemOpened(false);
-    selectProblem(exam.problemIds[0], true);
+    setGroupSubmissionMessage("");
+    selectProblem(collection.problemIds[0], true);
   }
 
-  function startExam() {
-    if (!selectedExam) return;
+  function startSession() {
+    if (!activeCollection) return;
     stopWorker();
-    setResults({});
+    resetAttempts(activeCollection.problemIds);
+    setCode(problems.find((item) => item.id === selectedId)?.starterCode ?? "");
     setResultTab("testcases");
     setRunError("");
     setSubmissionMessage("");
-    setExamStartedAt(Date.now());
+    setGroupSubmissionMessage("");
+    if (selectedExam) setExamStartedAt(Date.now());
+    else setArticleStartedAt(Date.now());
     setNow(Date.now());
   }
 
   function runTests() {
     if (!problem || !canRun || problem.testCases.length === 0) return;
+    const activeProblemId = problem.id;
     stopWorker();
-    setResults({});
+    setResultsFor(activeProblemId, {});
     setResultTab("testcases");
     setRunError("");
     setSubmissionMessage("");
@@ -215,7 +339,7 @@ export default function PythonArena({
     worker.onmessage = (event: MessageEvent<{ type: string; index?: number; output?: string; error?: string; text?: string }>) => {
       if (event.data.type === "test-result" && event.data.index !== undefined) {
         const resultIndex = event.data.index;
-        setResults((current) => ({
+        setResultsFor(activeProblemId, (current) => ({
           ...current,
           [resultIndex]: {
             output: event.data.output ?? "",
@@ -257,15 +381,15 @@ export default function PythonArena({
 
   async function submitAnswer() {
     if (!problem || !loggedIn || !hasCompleteTestRun || !canRun) return;
-    if (selectedExam && examStartedAt && Date.now() >= examStartedAt + selectedExam.durationMinutes * 60 * 1000) {
-      setRunError("Đã hết giờ thi. Không thể nộp thêm bài.");
+    if (sessionExpired) {
+      setRunError(`Đã hết giờ ${collectionLabel.toLowerCase()}. Không thể nộp thêm bài.`);
       setResultTab("problems");
       return;
     }
     setSubmitting(true);
     setRunError("");
     setSubmissionMessage("");
-    const elapsed = Math.max(0, Date.now() - (selectedExam ? examStartedAt ?? Date.now() : practiceStartedAt ?? Date.now()));
+    const elapsed = Math.max(0, Date.now() - (activeCollection ? sessionStartedAt ?? Date.now() : practiceStartedAt ?? Date.now()));
     const response = await sendJson("/api/python-arena/submissions", "POST", {
       problemCode: problem.code,
       code,
@@ -290,6 +414,43 @@ export default function PythonArena({
     );
   }
 
+  async function submitArticle() {
+    if (!selectedArticle || !loggedIn || !sessionStartedAt || sessionExpired || !allCollectionComplete || groupSubmitting) return;
+    setGroupSubmitting(true);
+    setRunError("");
+    setGroupSubmissionMessage("");
+    const answers = collectionProblems.map((item) => ({
+      problemCode: item.code,
+      code: attempts[item.id]?.code ?? "",
+      testResults: item.testCases.map((_testCase, index) => ({
+        output: attempts[item.id]?.results[index]?.output ?? "",
+        error: attempts[item.id]?.results[index]?.error,
+      })),
+    }));
+    const response = await sendJson("/api/python-arena/article-submissions", "POST", {
+      articleId: selectedArticle.id,
+      elapsedMs: Math.max(0, Date.now() - sessionStartedAt),
+      answers,
+    });
+    setGroupSubmitting(false);
+    if (!response.ok) {
+      setRunError(response.data?.error ?? "Không thể nộp nhóm bài. Vui lòng thử lại.");
+      setResultTab("problems");
+      return;
+    }
+    const totalScore = typeof response.data?.totalScore === "number" ? response.data.totalScore : 0;
+    const maxScore = typeof response.data?.maxScore === "number" ? response.data.maxScore : 0;
+    const resultCount = Array.isArray(response.data?.results) ? response.data.results.length : answers.length;
+    setGroupSubmissionMessage(
+      response.data?.recordUpdated
+        ? `Đã lưu ${resultCount} bài: ${totalScore}/${maxScore} điểm nhóm, kèm code từng bài.`
+        : `Nhóm đã được ghi nhận (${totalScore}/${maxScore}); kỷ lục hiện tại của bạn tốt hơn.`,
+    );
+    void loadSavedArticleResult(selectedArticle.id).catch(() => {
+      // Bỏ qua lỗi tải lại; kết quả nộp vẫn đã được lưu.
+    });
+  }
+
   function editIndentation(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
@@ -301,6 +462,7 @@ export default function PythonArena({
       const textarea = event.currentTarget;
       textarea.setRangeText("    ", textarea.selectionStart, textarea.selectionEnd, "end");
       setCode(textarea.value);
+      setAttemptCode(problem.id, textarea.value);
     }
   }
 
@@ -342,6 +504,9 @@ export default function PythonArena({
                 if (tab.id === "problems") {
                   setSelectedExamId(null);
                   setExamStartedAt(null);
+                } else {
+                  setSelectedArticleId(null);
+                  setArticleStartedAt(null);
                 }
               }}
               className={`rounded-t-2xl px-5 py-3 font-display font-bold transition ${
@@ -361,6 +526,122 @@ export default function PythonArena({
           <div className="lg:col-span-8">
             {section === "problems" && (
               <section className="mt-5 space-y-4" aria-labelledby="problem-list-title">
+            {articles.length > 0 ? (
+              <>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h2 id="problem-list-title" className="text-2xl">Bài tập theo nhóm</h2>
+                    <p className="text-sm text-ink/60">
+                      Mỗi nhóm gồm nhiều bài như một đề thi. Nhấn “Bắt đầu” để chạy đồng hồ, làm từng bài rồi nộp cả nhóm để lưu điểm và code.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {loggedIn && userName && <span className="chip bg-emerald-50 text-emerald-800">Đã đăng nhập: {userName}</span>}
+                  </div>
+                </div>
+                {problems.length === 0 && <p className="card text-center text-ink/60">Chưa có bài tập nào được đăng.</p>}
+                <div className="grid gap-4 md:grid-cols-2">
+                  {articles.map((article) => {
+                    const isSelected = selectedArticleId === article.id;
+                    return (
+                      <article key={article.id} className={`card !p-5 ${isSelected ? "ring-2 ring-scratch-300" : ""}`}>
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-xs font-extrabold uppercase tracking-widest text-scratch-600">{article.code} · {article.category}</p>
+                            <h3 className="mt-1 text-2xl">{article.title}</h3>
+                          </div>
+                          <span className="chip shrink-0 bg-scratch-50 text-scratch-700">Bài tập</span>
+                        </div>
+                        <p className="mt-3 text-sm text-ink/65">{article.description}</p>
+                        <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-ink/65">
+                          <span>⏱ {article.durationMinutes} phút</span>
+                          <span>📝 {article.problemIds.length} bài</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openCollection("article", article.id)}
+                          className={`mt-5 ${isSelected ? "btn-ghost btn-sm" : "btn-primary btn-sm"}`}
+                        >
+                          {isSelected ? "Đang xem đề" : "Xem bài tập →"}
+                        </button>
+                      </article>
+                    );
+                  })}
+                </div>
+                {selectedArticle && (
+                  <section className="card !p-4 sm:!p-6" aria-labelledby="article-problems-title">
+                    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-extrabold uppercase tracking-widest text-scratch-600">{selectedArticle.code} · {selectedArticle.durationMinutes} phút</p>
+                        <h3 id="article-problems-title" className="mt-1 text-2xl">{selectedArticle.title} — Danh sách đề</h3>
+                      </div>
+                      {sessionStartedAt ? (
+                        <span className={`chip ${sessionExpired ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`} aria-live="polite">
+                          {sessionExpired ? "Hết giờ" : `⏱ Còn ${formatDuration(remainingSeconds ?? 0)}`}
+                        </span>
+                      ) : (
+                        <button type="button" onClick={startSession} className="btn-primary btn-sm">Bắt đầu làm bài</button>
+                      )}
+                    </div>
+                    <ol className="divide-y divide-ink/10">
+                      {selectedArticle.problemIds.map((problemId, index) => {
+                        const articleProblem = problems.find(({ id }) => id === problemId);
+                        if (!articleProblem) return null;
+                        return (
+                          <li key={problemId} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                            <div>
+                              <p className="font-display font-bold">{index + 1}. {articleProblem.title}</p>
+                              <p className="text-sm text-ink/55">
+                                {articleProblem.code} · {articleProblem.category} · {articleProblem.points} điểm
+                                {hasCompleteFor(articleProblem) && <span className="ml-2 font-bold text-emerald-700">· Đã chạy xong testcase</span>}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => selectProblem(problemId, true)}
+                              aria-pressed={selectedId === problemId}
+                              className={selectedId === problemId ? "btn-secondary btn-sm" : "btn-ghost btn-sm"}
+                            >
+                              {selectedId === problemId ? "Đang mở đề" : "Mở đề bài"}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                    {savedArticleResult && (
+                      <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-display font-extrabold text-emerald-900">
+                            Kết quả đã lưu: {savedArticleResult.totalScore}/{savedArticleResult.maxScore} điểm
+                          </p>
+                          <span className="text-sm text-emerald-800">
+                            ⏱ {formatDuration(savedArticleResult.elapsedMs / 1000)}
+                            {savedArticleResult.updatedAt && ` · ${new Date(savedArticleResult.updatedAt).toLocaleString("vi-VN")}`}
+                          </span>
+                        </div>
+                        <details className="mt-3">
+                          <summary className="cursor-pointer text-sm font-bold text-emerald-900">Xem code và điểm từng bài đã nộp</summary>
+                          <ol className="mt-3 space-y-3">
+                            {savedArticleResult.answers.map((answer, index) => (
+                              <li key={`${answer.problemCode}-${index}`} className="rounded-xl bg-white/80 p-3">
+                                <p className="text-sm font-bold text-ink">
+                                  {answer.title ?? answer.problemCode} · {answer.score}/{answer.maxScore} điểm
+                                  {" "}· {answer.passedCount}/{answer.testCount} testcase đạt
+                                </p>
+                                <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-950 p-3 font-mono text-xs text-emerald-100">
+                                  {answer.code}
+                                </pre>
+                              </li>
+                            ))}
+                          </ol>
+                        </details>
+                      </div>
+                    )}
+                  </section>
+                )}
+              </>
+            ) : (
+              <>
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
                 <h2 id="problem-list-title" className="text-2xl">Danh sách bài tập</h2>
@@ -423,6 +704,8 @@ export default function PythonArena({
                 </ol>
               </article>
             ))}
+              </>
+            )}
           </section>
         )}
 
@@ -452,7 +735,7 @@ export default function PythonArena({
                     </div>
                     <button
                       type="button"
-                      onClick={() => openExam(exam.id)}
+                      onClick={() => openCollection("exam", exam.id)}
                       className={`mt-5 ${isSelected ? "btn-ghost btn-sm" : "btn-primary btn-sm"}`}
                     >
                       {isSelected ? "Đang xem đề" : "Xem đề thi →"}
@@ -468,12 +751,12 @@ export default function PythonArena({
                     <p className="text-sm font-extrabold uppercase tracking-widest text-scratch-600">{selectedExam.code} · {selectedExam.durationMinutes} phút</p>
                     <h3 id="exam-problems-title" className="mt-1 text-2xl">{selectedExam.title} — Danh sách đề</h3>
                   </div>
-                  {examStartedAt ? (
-                    <span className={`chip ${examExpired ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`} aria-live="polite">
-                      {examExpired ? "Hết giờ" : `⏱ Còn ${formatDuration(examRemainingSeconds ?? 0)}`}
+                  {sessionStartedAt ? (
+                    <span className={`chip ${sessionExpired ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`} aria-live="polite">
+                      {sessionExpired ? "Hết giờ" : `⏱ Còn ${formatDuration(remainingSeconds ?? 0)}`}
                     </span>
                   ) : (
-                    <button type="button" onClick={startExam} className="btn-primary btn-sm">Bắt đầu thi</button>
+                    <button type="button" onClick={startSession} className="btn-primary btn-sm">Bắt đầu thi</button>
                   )}
                 </div>
                 <ol className="divide-y divide-ink/10">
@@ -488,7 +771,7 @@ export default function PythonArena({
                         </div>
                         <button
                           type="button"
-                          onClick={() => selectProblem(problemId)}
+                          onClick={() => selectProblem(problemId, true)}
                           aria-pressed={selectedId === problemId}
                           className={selectedId === problemId ? "btn-secondary btn-sm" : "btn-ghost btn-sm"}
                         >
@@ -510,30 +793,30 @@ export default function PythonArena({
   </div>
 
       {problem && (
-        (section === "problems" && practiceProblemOpened && !selectedExam) ||
-        (section === "exams" && !!selectedExam)
+        !!activeCollection ||
+        (section === "problems" && practiceProblemOpened && !selectedExam && !selectedArticle)
       ) && (
         <section className="mt-6 space-y-6" aria-labelledby="selected-problem-title">
-          {selectedExam && !examStartedAt && (
+          {activeCollection && !sessionStartedAt && (
             <p className="alert-ok" role="status">
-              Đọc đề trước rồi nhấn “Bắt đầu thi” để mở phần làm bài và đồng hồ đếm ngược.
+              Đọc đề trước rồi nhấn “Bắt đầu {selectedExam ? "thi" : "làm bài"}” để mở phần làm bài và đồng hồ đếm ngược.
             </p>
           )}
-          {selectedExam && examExpired && (
-            <p className="alert-error" role="alert">Kỳ thi đã kết thúc. Không thể chạy hoặc nộp thêm bài.</p>
+          {activeCollection && sessionExpired && (
+            <p className="alert-error" role="alert">{collectionLabel} đã kết thúc. Không thể chạy hoặc nộp thêm bài.</p>
           )}
           <article className="card">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-extrabold uppercase tracking-widest text-scratch-600">
-                  {selectedExam ? `${selectedExam.title} · ${problem.code}` : `${problem.groupName} · ${problem.code} · ${problem.difficulty}`}
+                  {activeCollection ? `${activeCollection.title} · ${problem.code}` : `${problem.groupName} · ${problem.code} · ${problem.difficulty}`}
                 </p>
                 <h2 id="selected-problem-title" className="mt-1 text-3xl">{problem.title}</h2>
               </div>
               <div className="flex flex-wrap gap-2">
                 <span className="chip bg-amber-100 text-amber-800">⭐ {problem.points} điểm</span>
                 <span className="chip bg-scratch-50 text-scratch-800" aria-live="polite">
-                  {selectedExam
+                  {activeCollection
                     ? `⏱ ${formatDuration(elapsedMs / 1000)}`
                     : `⏱ Tổng thời gian: ${formatDuration(elapsedMs / 1000)}`}
                 </span>
@@ -591,7 +874,10 @@ export default function PythonArena({
               <textarea
                 id="arena-python-code"
                 value={code}
-                onChange={(event) => setCode(event.target.value)}
+                onChange={(event) => {
+                  setCode(event.target.value);
+                  setAttemptCode(problem.id, event.target.value);
+                }}
                 onKeyDown={editIndentation}
                 onScroll={(event) => {
                   if (gutterRef.current) gutterRef.current.scrollTop = event.currentTarget.scrollTop;
@@ -601,24 +887,43 @@ export default function PythonArena({
                 autoCorrect="off"
                 maxLength={20000}
                 wrap="off"
-                disabled={!!selectedExam && (!examStartedAt || examExpired)}
+                disabled={!!activeCollection && (sessionStartedAt === null || sessionExpired)}
                 className="min-h-72 min-w-0 flex-1 resize-y overflow-auto bg-transparent p-4 font-mono text-sm leading-6 text-emerald-100 caret-amber-300 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
             <p className="mt-1 text-right text-xs text-ink/50">{code.length}/20.000 ký tự</p>
             {submissionMessage && <p className="alert-ok mt-3" role="status">{submissionMessage}</p>}
+            {groupSubmissionMessage && <p className="alert-ok mt-3" role="status">{groupSubmissionMessage}</p>}
             {loggedIn && (
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={submitAnswer}
-                  disabled={submitting || !hasCompleteTestRun || !canRun}
-                  className="btn-primary btn-sm"
-                >
-                  {submitting ? "Đang nộp..." : "Nộp bài và lưu điểm"}
-                </button>
-                {hasCompleteTestRun && <span className="text-sm text-ink/60">Tạm tính: {Math.floor(problem.points * passedCount / problem.testCases.length)}/{problem.points} điểm</span>}
-                {!hasCompleteTestRun && <span className="text-sm text-ink/60">Chạy hết testcase để bật nút nộp bài.</span>}
+              <div className="mt-4 space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={submitAnswer}
+                    disabled={submitting || !hasCompleteTestRun || !canRun}
+                    className="btn-primary btn-sm"
+                  >
+                    {submitting ? "Đang nộp..." : "Nộp bài và lưu điểm"}
+                  </button>
+                  {hasCompleteTestRun && <span className="text-sm text-ink/60">Tạm tính: {Math.floor(problem.points * passedCount / problem.testCases.length)}/{problem.points} điểm</span>}
+                  {!hasCompleteTestRun && <span className="text-sm text-ink/60">Chạy hết testcase để bật nút nộp bài.</span>}
+                </div>
+                {selectedArticle && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-scratch-50 p-4">
+                    <button
+                      type="button"
+                      onClick={submitArticle}
+                      disabled={groupSubmitting || !allCollectionComplete}
+                      className="btn-secondary btn-sm"
+                    >
+                      {groupSubmitting ? "Đang lưu nhóm bài..." : "Nộp cả nhóm (lưu điểm & code)"}
+                    </button>
+                    <span className="text-sm text-ink/60">
+                      {collectionProblems.filter((item) => hasCompleteFor(item)).length}/{collectionProblems.length} bài đã chạy xong testcase.
+                      {" "}Mỗi bài được lưu điểm và code riêng, nhóm được lưu tổng điểm.
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 

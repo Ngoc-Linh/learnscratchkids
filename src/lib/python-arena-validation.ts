@@ -32,3 +32,7 @@ export const pythonExamSchema = z.object({
 
 export const updatePythonExamSchema = pythonExamSchema.omit({ code: true }).partial()
   .refine((body) => Object.keys(body).length > 0, "Không có thông tin cần cập nhật");
+
+// Article nhóm bài tập dùng chung quy tắc với kỳ thi.
+export const pythonPracticeArticleSchema = pythonExamSchema;
+export const updatePythonPracticeArticleSchema = updatePythonExamSchema;

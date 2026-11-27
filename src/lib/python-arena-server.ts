@@ -6,7 +6,7 @@ import {
   parsePythonTestCases,
   type PythonProblem,
 } from "@/lib/python-arena";
-import type { PythonExam } from "@/lib/python-arena";
+import type { PythonExam, PythonPracticeArticle } from "@/lib/python-arena";
 
 type StoredPythonProblem = {
   id: string;
@@ -53,21 +53,32 @@ export async function listImportedPythonGroups() {
 }
 
 export async function listPythonArenaContent() {
-  const [groups, storedExams] = await Promise.all([
+  const [groups, storedExams, storedArticles] = await Promise.all([
     listImportedPythonGroups(),
     db.pythonArenaExam.findMany({ orderBy: { createdAt: "asc" } }),
+    db.pythonPracticeArticle.findMany({ orderBy: { createdAt: "asc" } }),
   ]);
+  const toCollection = (item: {
+    id: string;
+    code: string;
+    title: string;
+    category: string;
+    durationMinutes: number;
+    problemIds: unknown;
+    description: string;
+  }) => ({
+    id: item.id,
+    code: item.code,
+    title: item.title,
+    category: item.category,
+    durationMinutes: item.durationMinutes,
+    problemIds: parsePythonProblemIds(item.problemIds),
+    description: item.description,
+  });
   return {
     problems: groups.flatMap((group) => group.problems),
-    exams: storedExams.map((exam): PythonExam => ({
-      id: exam.id,
-      code: exam.code,
-      title: exam.title,
-      category: exam.category,
-      durationMinutes: exam.durationMinutes,
-      problemIds: parsePythonProblemIds(exam.problemIds),
-      description: exam.description,
-    })),
+    exams: storedExams.map((exam): PythonExam => toCollection(exam)),
+    articles: storedArticles.map((article): PythonPracticeArticle => toCollection(article)),
   };
 }
 
