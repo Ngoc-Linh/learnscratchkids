@@ -1758,6 +1758,7 @@ body:has(#tuition-invoices:target) .admin-sidebar-link[href="#tuition-invoices"]
 body:has(#tong-quan:target) .admin-sidebar-link[href="#tong-quan"],
 body:has(#tai-khoan:target) .admin-sidebar-link[href="#tai-khoan"],
 body:has(#bai-huong-dan:target) .admin-sidebar-link[href="#bai-huong-dan"],
+body:has(#python-arena-import:target) .admin-sidebar-link[href="#python-arena-import"],
 body:has(#dang-ky-hoc:target) .admin-sidebar-link[href="#dang-ky-hoc"],
 body:has(#bai-nop:target) .admin-sidebar-link[href="#bai-nop"],
 body:has(#doi-qua:target) .admin-sidebar-link[href="#doi-qua"] {
@@ -1778,7 +1779,8 @@ body:has(#doi-qua:target) .admin-sidebar-link[href="#doi-qua"] {
 body:has(.admin-dashboard-shell):not(:has(:target)) .admin-sidebar-link[href="#financial-dashboard"] .admin-sidebar-icon,
 body:has(#student-list:target) .admin-sidebar-link[href="#student-list"] .admin-sidebar-icon,
 body:has(#class-schedule:target) .admin-sidebar-link[href="#class-schedule"] .admin-sidebar-icon,
-body:has(#tuition-invoices:target) .admin-sidebar-link[href="#tuition-invoices"] .admin-sidebar-icon {
+body:has(#tuition-invoices:target) .admin-sidebar-link[href="#tuition-invoices"] .admin-sidebar-icon,
+body:has(#python-arena-import:target) .admin-sidebar-link[href="#python-arena-import"] .admin-sidebar-icon {
   color: #e8751b;
 }
 

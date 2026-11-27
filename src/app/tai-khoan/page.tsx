@@ -32,6 +32,27 @@ function StatCard({ label, value, icon }: { label: string; value: React.ReactNod
   );
 }
 
+type ArenaAnswer = {
+  problemCode?: string;
+  title?: string;
+  code?: string;
+  score?: number;
+  maxScore?: number;
+  passedCount?: number;
+  testCount?: number;
+};
+
+function formatDuration(ms: number) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return hours > 0
+    ? `${hours}h ${pad(minutes)}m ${pad(seconds)}s`
+    : `${minutes}m ${pad(seconds)}s`;
+}
+
 export default async function AccountPage() {
   const user = await getUser();
   if (!user) redirect("/dang-nhap?next=/tai-khoan");
@@ -51,7 +72,7 @@ export default async function AccountPage() {
     ...(hasPythonEnrollment ? [PYTHON_COURSE_SLUG] : []),
   ];
 
-  const [submissions, redemptions] = await Promise.all([
+  const [submissions, redemptions, arenaSubmissions, arenaArticles, arenaProblems, arenaArticlesMeta] = await Promise.all([
     safe(
       () => db.submission.findMany({
         where: { userId: user.id, courseSlug: { in: submissionSlugs } },
@@ -63,6 +84,46 @@ export default async function AccountPage() {
       () => db.redemption.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 10 }),
       [],
     ),
+    // Tổng điểm dùng chung với bảng xếp hạng: điểm tốt nhất của từng bài lẻ trong đấu trường.
+    safe(
+      () => db.pythonArenaSubmission.findMany({
+        where: { userId: user.id },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          problemCode: true,
+          score: true,
+          elapsedMs: true,
+          submittedCode: true,
+          createdAt: true,
+        },
+      }),
+      [],
+    ),
+    safe(
+      () => db.pythonArticleSubmission.findMany({
+        where: { userId: user.id },
+        orderBy: { updatedAt: "desc" },
+        select: {
+          id: true,
+          articleId: true,
+          totalScore: true,
+          maxScore: true,
+          elapsedMs: true,
+          answers: true,
+          updatedAt: true,
+        },
+      }),
+      [],
+    ),
+    safe(
+      () => db.pythonArenaProblem.findMany({ select: { code: true, title: true, points: true } }),
+      [],
+    ),
+    safe(
+      () => db.pythonPracticeArticle.findMany({ select: { id: true, code: true, title: true } }),
+      [],
+    ),
   ]);
 
   const done = new Set(submissions.map((s) => {
@@ -71,6 +132,11 @@ export default async function AccountPage() {
   }));
   const pythonSubmission = submissions.find((submission) => submission.courseSlug === PYTHON_COURSE_SLUG);
   const linkCourses = enrolledCourses.filter((course) => course.slug !== PYTHON_ENROLLMENT_COURSE_SLUG);
+
+  const arenaProblemMeta = new Map(arenaProblems.map((problem) => [problem.code, problem]));
+  const arenaArticleMeta = new Map(arenaArticlesMeta.map((article) => [article.id, article]));
+  const arenaScore = arenaSubmissions.reduce((total, item) => total + item.score, 0);
+  const submittedCount = submissions.length + arenaSubmissions.length;
 
   return (
     <div className="container-page py-12 sm:py-16 space-y-12">
@@ -87,17 +153,17 @@ export default async function AccountPage() {
             <p className="mt-1 text-sm text-scratch-100/90">{user.phone ?? "Chưa cập nhật số điện thoại"}</p>
           </div>
           <div className="flex flex-col items-end gap-1">
-            <p className="text-xs font-bold uppercase tracking-wider text-scratch-100/80">Số sao của bạn</p>
-            <p className="text-4xl sm:text-5xl font-display font-extrabold">⭐ {user.stars}</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-scratch-100/80">Tổng điểm đấu trường Python</p>
+            <p className="text-4xl sm:text-5xl font-display font-extrabold">🏆 {arenaScore}</p>
           </div>
         </div>
       </section>
 
       {/* Stats */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Tổng sao" value={user.stars} icon="⭐" />
+        <StatCard label="Tổng điểm" value={arenaScore} icon="🏆" />
         <StatCard label="Khóa học" value={enrolledCourses.length} icon="📚" />
-        <StatCard label="Bài đã nộp" value={submissions.length} icon="📝" />
+        <StatCard label="Bài đã nộp" value={submittedCount} icon="📝" />
         <StatCard label="Đã đổi quà" value={redemptions.length} icon="🎁" />
       </section>
 
@@ -157,7 +223,7 @@ export default async function AccountPage() {
         </div>
         <div className="lg:col-span-1">
           <div className="card p-5 sm:p-6 space-y-5">
-            <h2 className="font-display text-xl font-extrabold text-ink">Bài đã nộp</h2>
+            <h2 className="font-display text-xl font-extrabold text-ink">Bài khóa học đã nộp</h2>
             {submissions.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 text-center">
                 <span className="text-4xl mb-2">📝</span>
@@ -203,6 +269,99 @@ export default async function AccountPage() {
             )}
           </div>
         </div>
+      </section>
+
+      {/* Bài đấu trường Python đã nộp */}
+      <section>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="section-title">Bài đấu trường Python đã nộp</h2>
+          <Link href="/dau-truong" className="btn-ghost btn-sm text-scratch-700 hover:text-scratch-900">Vào đấu trường</Link>
+        </div>
+        {arenaSubmissions.length === 0 && arenaArticles.length === 0 ? (
+          <div className="card flex flex-col items-center justify-center p-8 text-center">
+            <span className="mb-2 text-4xl">🏆</span>
+            <p className="font-bold text-ink">Chưa có bài đấu trường nào được nộp</p>
+            <p className="mt-1 text-sm text-ink/60">Chạy đủ testcase và nộp bài trong đấu trường Python để xem điểm tại đây.</p>
+          </div>
+        ) : (
+          <div className="card space-y-6 p-5 sm:p-6">
+            {arenaSubmissions.length > 0 && (
+              <div>
+                <h3 className="mb-3 font-display text-lg font-extrabold text-ink">Bài lẻ</h3>
+                <ul className="space-y-3">
+                  {arenaSubmissions.map((item) => {
+                    const problem = arenaProblemMeta.get(item.problemCode);
+                    return (
+                      <li key={item.id} className="rounded-xl border border-ink/5 bg-white p-4">
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-display font-bold text-sm text-ink">
+                            {problem?.title ?? item.problemCode}{" "}
+                            <span className="text-xs font-normal text-ink/50">({item.problemCode})</span>
+                          </p>
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                            {item.score}/{problem?.points ?? item.score} điểm
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-ink/40">
+                          Nộp {formatDate(item.createdAt.toISOString())} · ⏱ {formatDuration(item.elapsedMs)}
+                        </p>
+                        <details className="mt-2.5">
+                          <summary className="cursor-pointer text-xs font-bold text-scratch-700">Xem code đã nộp</summary>
+                          <pre className="mt-1.5 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-950 p-2.5 text-xs text-emerald-100">{item.submittedCode}</pre>
+                        </details>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
+            {arenaArticles.length > 0 && (
+              <div>
+                <h3 className="mb-3 font-display text-lg font-extrabold text-ink">Bài theo nhóm</h3>
+                <ul className="space-y-3">
+                  {arenaArticles.map((item) => {
+                    const article = arenaArticleMeta.get(item.articleId);
+                    const answers = (Array.isArray(item.answers) ? item.answers : []) as unknown as ArenaAnswer[];
+                    return (
+                      <li key={item.id} className="rounded-xl border border-ink/5 bg-white p-4">
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-display font-bold text-sm text-ink">
+                            {article?.title ?? "Nhóm bài tập"}{" "}
+                            <span className="text-xs font-normal text-ink/50">({article?.code ?? item.articleId})</span>
+                          </p>
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                            {item.totalScore}/{item.maxScore} điểm
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-ink/40">
+                          Cập nhật {formatDate(item.updatedAt.toISOString())} · ⏱ {formatDuration(item.elapsedMs)}
+                        </p>
+                        {answers.length > 0 && (
+                          <ol className="mt-3 space-y-2">
+                            {answers.map((answer, index) => (
+                              <li key={`${answer.problemCode ?? index}`} className="rounded-lg bg-slate-50 p-3">
+                                <p className="text-xs font-bold text-ink">
+                                  {answer.title ?? answer.problemCode ?? `Bài ${index + 1}`} · {answer.score ?? 0}/{answer.maxScore ?? 0} điểm · {answer.passedCount ?? 0}/{answer.testCount ?? 0} testcase đạt
+                                </p>
+                                {answer.code && (
+                                  <details className="mt-2">
+                                    <summary className="cursor-pointer text-xs font-bold text-scratch-700">Xem code đã nộp</summary>
+                                    <pre className="mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-950 p-2.5 text-xs text-emerald-100">{answer.code}</pre>
+                                  </details>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Đổi quà */}

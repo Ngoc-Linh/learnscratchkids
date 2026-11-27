@@ -1,7 +1,31 @@
-import { ApiError, handler, json, requireAdmin } from "@/lib/api";
+import { z } from "zod";
+import { ApiError, handler, json, readBody, requireAdmin } from "@/lib/api";
 import { db, isDatabaseConfigured } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
+
+// Admin chỉ xóa bài nộp/code của học viên, không xóa tài khoản hay nội dung gốc.
+const deleteSchema = z.discriminatedUnion("scope", [
+  z.object({
+    scope: z.literal("all"),
+    userId: z.string().min(1),
+  }),
+  z.object({
+    scope: z.literal("submission"),
+    userId: z.string().min(1),
+    problemCode: z.string().trim().min(1).max(40),
+  }),
+  z.object({
+    scope: z.literal("article"),
+    userId: z.string().min(1),
+    articleId: z.string().min(1),
+  }),
+  z.object({
+    scope: z.literal("draft"),
+    userId: z.string().min(1),
+    problemCode: z.string().trim().min(1).max(40),
+  }),
+]);
 
 type StudentRecord = {
   userId: string;
@@ -140,4 +164,33 @@ export const GET = handler(async () => {
 
   const result = [...students.values()].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
   return json({ students: result, problemCount: problems.length });
+});
+
+// Xóa bài nộp / bản lưu của một học viên. requireAdmin() đảm bảo chỉ admin được thao tác.
+export const DELETE = handler(async (req) => {
+  await requireAdmin();
+  if (!isDatabaseConfigured()) throw new ApiError("Chưa cấu hình lưu trữ bài nộp", 503);
+  const body = await readBody(req, deleteSchema);
+
+  if (body.scope === "all") {
+    await db.$transaction([
+      db.pythonArenaSubmission.deleteMany({ where: { userId: body.userId } }),
+      db.pythonArticleSubmission.deleteMany({ where: { userId: body.userId } }),
+      db.pythonProblemDraft.deleteMany({ where: { userId: body.userId } }),
+    ]);
+    return json({ ok: true, scope: body.scope });
+  }
+
+  if (body.scope === "article") {
+    const deleted = await db.pythonArticleSubmission.deleteMany({
+      where: { userId: body.userId, articleId: body.articleId },
+    });
+    return json({ ok: true, scope: body.scope, deleted: deleted.count });
+  }
+
+  const where = { userId: body.userId, problemCode: body.problemCode };
+  const deleted = body.scope === "submission"
+    ? await db.pythonArenaSubmission.deleteMany({ where })
+    : await db.pythonProblemDraft.deleteMany({ where });
+  return json({ ok: true, scope: body.scope, deleted: deleted.count });
 });

@@ -67,6 +67,9 @@ function normalizeOutput(value: string) {
   return value.replace(/\r\n/g, "\n").trimEnd();
 }
 
+const DONE_LABEL_CLASS =
+  "ml-2 inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 align-middle text-xs font-extrabold text-emerald-800";
+
 export default function PythonArena({
   problems,
   exams,
@@ -98,13 +101,29 @@ export default function PythonArena({
   const [groupSubmissionMessage, setGroupSubmissionMessage] = useState("");
   const [groupSubmitting, setGroupSubmitting] = useState(false);
   const [savedArticleResult, setSavedArticleResult] = useState<SavedArticleResult | null>(null);
+  const [savedCodes, setSavedCodes] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(0);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [leaderboardError, setLeaderboardError] = useState("");
+  const [runMode, setRunMode] = useState<"none" | "tests" | "interactive">("none");
+  const [interactiveCaseIndex, setInteractiveCaseIndex] = useState(0);
+  const [interactiveOutput, setInteractiveOutput] = useState("");
+  const [interactiveCheck, setInteractiveCheck] = useState<{
+    index: number;
+    passed: boolean;
+    expected: string;
+    actual: string;
+  } | null>(null);
+  const [inputPrompt, setInputPrompt] = useState<string | null>(null);
+  const [inputValue, setInputValue] = useState("");
   const workerRef = useRef<Worker | null>(null);
   const timeoutRef = useRef<number | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
+  const interactiveOutputRef = useRef("");
+  const interactiveProgramOutputRef = useRef("");
+  const interactiveInputLinesRef = useRef<string[]>([]);
+  const interactiveInputIndexRef = useRef(0);
   const problem = problems.find(({ id }) => id === selectedId) ?? problems[0];
   // Code hiển thị luôn lấy từ attempt đã lưu (hoặc draft nạp từ server) của bài đang mở.
   const code = problem ? attempts[problem.id]?.code ?? problem.starterCode : "";
@@ -125,6 +144,7 @@ export default function PythonArena({
   const sessionExpired = !!activeCollection && remainingSeconds === 0 && sessionStartedAt !== null;
   const canRun = !running && !sessionEnded && (!activeCollection || (sessionStartedAt !== null && !sessionExpired));
   const results = problem ? attempts[problem.id]?.results ?? {} : {};
+  const isDone = (item?: PythonProblem) => !!item && savedCodes.has(item.code);
   const hasCompleteFor = (item?: PythonProblem) => !!item &&
     item.testCases.length > 0 &&
     (attempts[item.id]?.code.trim() ?? "") !== "" &&
@@ -167,9 +187,21 @@ export default function PythonArena({
     if (!sessionExpired || !running) return;
     stopWorker();
     setRunning(false);
+    clearInteractiveState();
     setRunError(`Đã hết giờ ${collectionLabel.toLowerCase()}. Các testcase đang chạy đã được dừng.`);
     setResultTab("problems");
   }, [sessionExpired, running, collectionLabel]);
+
+  const markSavedCodes = useCallback((codes: string[]) => {
+    const valid = codes.filter(Boolean);
+    if (valid.length === 0) return;
+    setSavedCodes((current) => {
+      if (valid.every((code) => current.has(code))) return current;
+      const next = new Set(current);
+      for (const code of valid) next.add(code);
+      return next;
+    });
+  }, []);
 
   const loadSavedArticleResult = useCallback(async (articleId: string, signal?: AbortSignal) => {
     if (!loggedIn) {
@@ -181,9 +213,11 @@ export default function PythonArena({
     if (!response.ok) throw new Error(payload.error ?? "Không tải được kết quả đã lưu.");
     const submission = payload.submission ?? null;
     if (!signal?.aborted) {
-      setSavedArticleResult(submission && Array.isArray(submission.answers) ? submission : null);
+      const valid = submission && Array.isArray(submission.answers) ? submission : null;
+      setSavedArticleResult(valid);
+      if (valid) markSavedCodes(valid.answers.map((answer) => answer.problemCode));
     }
-  }, [loggedIn]);
+  }, [loggedIn, markSavedCodes]);
 
   const loadDrafts = useCallback(async (problemCodes: string[], signal?: AbortSignal) => {
     if (!loggedIn || problemCodes.length === 0) return;
@@ -192,6 +226,7 @@ export default function PythonArena({
     const payload = await response.json() as { drafts?: SavedProblemDraft[]; error?: string };
     if (!response.ok) throw new Error(payload.error ?? "Không tải được bài đã lưu.");
     if (signal?.aborted || !Array.isArray(payload.drafts)) return;
+    markSavedCodes(payload.drafts.map((draft) => draft.problemCode));
     const draftByCode = new Map(payload.drafts.map((draft) => [draft.problemCode, draft.code]));
     setAttempts((current) => {
       const next = { ...current };
@@ -206,7 +241,7 @@ export default function PythonArena({
       }
       return next;
     });
-  }, [loggedIn, problems]);
+  }, [loggedIn, problems, markSavedCodes]);
 
   const saveDrafts = useCallback(async (items: { problemCode: string; code: string }[]) => {
     if (!loggedIn || items.length === 0) return;
@@ -220,7 +255,8 @@ export default function PythonArena({
     if (!response.ok) {
       throw new Error(response.data?.error ?? "Không lưu được bài đã làm.");
     }
-  }, [loggedIn]);
+    markSavedCodes(payload.map((item) => item.problemCode));
+  }, [loggedIn, markSavedCodes]);
 
   useEffect(() => {
     if (!selectedArticleId || !loggedIn) {
@@ -235,11 +271,11 @@ export default function PythonArena({
   }, [selectedArticleId, loggedIn, loadSavedArticleResult]);
 
   useEffect(() => {
-    if (section !== "problems" || articles.length > 0) return;
+    if (problems.length === 0) return;
     void loadDrafts(problems.map((item) => item.code)).catch(() => {
       // Không chặn học viên làm bài nếu không tải được bản lưu cũ.
     });
-  }, [section, articles.length, problems, loadDrafts]);
+  }, [problems, loadDrafts]);
 
   useEffect(() => {
     if (!selectedArticleId) return;
@@ -286,6 +322,29 @@ export default function PythonArena({
     }
   }
 
+  function clearInteractiveState() {
+    setRunMode("none");
+    setInputPrompt(null);
+    setInputValue("");
+    setInteractiveOutput("");
+    setInteractiveCheck(null);
+    interactiveOutputRef.current = "";
+    interactiveProgramOutputRef.current = "";
+    interactiveInputLinesRef.current = [];
+    interactiveInputIndexRef.current = 0;
+  }
+
+  function appendInteractiveOutput(text: string, isEcho = false) {
+    const remaining = 20000 - interactiveOutputRef.current.length;
+    if (remaining <= 0) return;
+    const chunk = text.slice(0, remaining);
+    const next = interactiveOutputRef.current + chunk;
+    interactiveOutputRef.current = next;
+    // Input được echoes lên terminal cho dễ đọc, nhưng không tính vào output chấm điểm.
+    if (!isEcho) interactiveProgramOutputRef.current += chunk;
+    setInteractiveOutput(next);
+  }
+
   function setResultsFor(problemId: string, next: Record<number, TestResult> | ((current: Record<number, TestResult>) => Record<number, TestResult>)) {
     setAttempts((current) => {
       const attempt = current[problemId] ?? {
@@ -326,6 +385,8 @@ export default function PythonArena({
     if (!nextProblem) return;
     setSelectedId(id);
     setResultTab("testcases");
+    setInteractiveCaseIndex(0);
+    clearInteractiveState();
     setRunError("");
     setSubmissionMessage("");
     setGroupSubmissionMessage("");
@@ -391,6 +452,8 @@ export default function PythonArena({
     if (!problem || !canRun || problem.testCases.length === 0) return;
     const activeProblemId = problem.id;
     stopWorker();
+    clearInteractiveState();
+    setRunMode("tests");
     setResultsFor(activeProblemId, {});
     setResultTab("testcases");
     setRunError("");
@@ -402,6 +465,7 @@ export default function PythonArena({
       worker = new Worker("/python-worker.js");
     } catch {
       setRunning(false);
+      setRunMode("none");
       setRunError("Trình duyệt không hỗ trợ Web Worker nên không thể chạy Python.");
       setResultTab("problems");
       return;
@@ -411,6 +475,7 @@ export default function PythonArena({
     timeoutRef.current = window.setTimeout(() => {
       stopWorker();
       setRunning(false);
+      setRunMode("none");
       setRunError("Đã dừng bài chạy vì quá thời gian. Hãy kiểm tra vòng lặp trong chương trình.");
       setResultTab("problems");
     }, 30000);
@@ -429,9 +494,11 @@ export default function PythonArena({
       } else if (event.data.type === "test-done") {
         stopWorker();
         setRunning(false);
+        setRunMode("none");
       } else if (event.data.type === "problem") {
         stopWorker();
         setRunning(false);
+        setRunMode("none");
         setRunError(event.data.text ?? "Không thể chạy chương trình Python.");
         setResultTab("problems");
       }
@@ -440,6 +507,7 @@ export default function PythonArena({
     worker.onerror = () => {
       stopWorker();
       setRunning(false);
+      setRunMode("none");
       setRunError("Không thể tải trình chạy Python. Hãy kiểm tra kết nối mạng rồi thử lại.");
       setResultTab("problems");
     };
@@ -451,9 +519,113 @@ export default function PythonArena({
     });
   }
 
+  // Chạy như trang /san-pham#python: input() chờ người dùng nhập,
+  // output chương trình sau đó được đối chiếu với testcase đã chọn.
+  function runInteractive() {
+    if (!problem || !canRun) return;
+    if (problem.testCases.length === 0) {
+      setRunError("Bài này chưa có testcase để đối chiếu output.");
+      setResultTab("problems");
+      return;
+    }
+    const caseIndex = Math.min(Math.max(interactiveCaseIndex, 0), problem.testCases.length - 1);
+    const selectedCase = problem.testCases[caseIndex];
+    stopWorker();
+    clearInteractiveState();
+    setRunMode("interactive");
+    setInteractiveCaseIndex(caseIndex);
+    setResultTab("terminal");
+    setRunError("");
+    setSubmissionMessage("");
+    interactiveInputLinesRef.current = selectedCase.input.split(/\r?\n/);
+    interactiveInputIndexRef.current = 0;
+    setRunning(true);
+
+    let worker: Worker;
+    try {
+      worker = new Worker("/python-worker.js");
+    } catch {
+      setRunning(false);
+      setRunMode("none");
+      setRunError("Trình duyệt không hỗ trợ Web Worker nên không thể chạy Python.");
+      setResultTab("problems");
+      return;
+    }
+    workerRef.current = worker;
+    timeoutRef.current = window.setTimeout(() => {
+      stopWorker();
+      setRunning(false);
+      setRunMode("none");
+      setInputPrompt(null);
+      setRunError("Đã dừng chương trình vì chạy quá lâu. Kiểm tra vòng lặp trong code.");
+      setResultTab("problems");
+    }, 30000);
+
+    worker.onmessage = (event: MessageEvent<{ type: string; text?: string; prompt?: string }>) => {
+      if (event.data.type === "output") {
+        appendInteractiveOutput(event.data.text ?? "");
+        return;
+      }
+      if (event.data.type === "input") {
+        const lines = interactiveInputLinesRef.current;
+        const lineIndex = interactiveInputIndexRef.current;
+        interactiveInputIndexRef.current += 1;
+        setInputPrompt(event.data.prompt ?? "");
+        setInputValue(lines[lineIndex] ?? "");
+        return;
+      }
+      if (event.data.type === "done") {
+        stopWorker();
+        setRunning(false);
+        setRunMode("none");
+        setInputPrompt(null);
+        const actual = interactiveProgramOutputRef.current;
+        setInteractiveCheck({
+          index: caseIndex,
+          passed: normalizeOutput(actual) === normalizeOutput(selectedCase.expected),
+          expected: selectedCase.expected,
+          actual,
+        });
+        return;
+      }
+      if (event.data.type === "problem") {
+        stopWorker();
+        setRunning(false);
+        setRunMode("none");
+        setInputPrompt(null);
+        setRunError(event.data.text ?? "Không thể chạy chương trình Python.");
+        setResultTab("problems");
+      }
+    };
+    worker.onerror = () => {
+      stopWorker();
+      setRunning(false);
+      setRunMode("none");
+      setInputPrompt(null);
+      setRunError("Không thể tải trình chạy Python. Hãy kiểm tra kết nối mạng rồi thử lại.");
+      setResultTab("problems");
+    };
+    worker.postMessage({ type: "run", code });
+  }
+
+  function sendInteractiveInput(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inputPrompt === null || !workerRef.current) return;
+    appendInteractiveOutput(`${inputPrompt}${inputValue}\n`, true);
+    workerRef.current.postMessage({ type: "stdin", value: inputValue });
+    setInputPrompt(null);
+    setInputValue("");
+  }
+
   function stopTests() {
     stopWorker();
     setRunning(false);
+    setRunMode("none");
+    setInputPrompt(null);
+    if (runMode === "interactive") {
+      appendInteractiveOutput("\n[Đã dừng chương trình]", true);
+      return;
+    }
     setRunError("Đã dừng lượt chạy testcase.");
     setResultTab("problems");
   }
@@ -478,6 +650,7 @@ export default function PythonArena({
     }
     const score = typeof response.data?.score === "number" ? response.data.score : 0;
     const maxScore = typeof response.data?.maxScore === "number" ? response.data.maxScore : item.points;
+    markSavedCodes([item.code]);
     return { score, maxScore, recordUpdated: !!response.data?.recordUpdated };
   }
 
@@ -506,6 +679,7 @@ export default function PythonArena({
       const totalScore = typeof response.data?.totalScore === "number" ? response.data.totalScore : 0;
       const maxScore = typeof response.data?.maxScore === "number" ? response.data.maxScore : 0;
       const prefix = early ? "Đã nộp sớm" : "Đã nộp";
+      markSavedCodes(answers.map((answer) => answer.problemCode));
       setGroupSubmissionMessage(
         response.data?.recordUpdated
           ? `${prefix} ${answers.length} bài: ${totalScore}/${maxScore} điểm nhóm, kèm code từng bài.`
@@ -558,6 +732,7 @@ export default function PythonArena({
     if (!loggedIn || !sessionStartedAt || sessionEnded || submitting || groupSubmitting) return;
     stopWorker();
     setRunning(false);
+    clearInteractiveState();
     const endedAt = Date.now();
     setSessionEndedAt(endedAt);
     setRunError("");
@@ -617,6 +792,7 @@ export default function PythonArena({
     if (!sessionEnded) return;
     const startedAt = Date.now();
     setSessionEndedAt(null);
+    clearInteractiveState();
     if (selectedExam) setExamStartedAt(startedAt);
     else if (selectedArticle) setArticleStartedAt(startedAt);
     else setPracticeStartedAt(startedAt);
@@ -684,6 +860,7 @@ export default function PythonArena({
               onClick={() => {
                 setSection(tab.id);
                 setSessionEndedAt(null);
+                clearInteractiveState();
                 if (tab.id === "problems") {
                   setSelectedExamId(null);
                   setExamStartedAt(null);
@@ -780,7 +957,10 @@ export default function PythonArena({
                         return (
                           <li key={problemId} className="flex flex-wrap items-center justify-between gap-3 py-3">
                             <div>
-                              <p className="font-display font-bold">{index + 1}. {articleProblem.title}</p>
+                              <p className="font-display font-bold">
+                                {index + 1}. {articleProblem.title}
+                                {isDone(articleProblem) && <span className={DONE_LABEL_CLASS}>Đã làm</span>}
+                              </p>
                               <p className="text-sm text-ink/55">
                                 {articleProblem.code} · {articleProblem.category} · {articleProblem.points} điểm
                                 {hasCompleteFor(articleProblem) && <span className="ml-2 font-bold text-emerald-700">· Đã chạy xong testcase</span>}
@@ -867,7 +1047,10 @@ export default function PythonArena({
                           <p className="text-xs font-extrabold uppercase tracking-widest text-scratch-600">
                             Bài {index + 1} · {item.code} · {item.category} · {item.difficulty}
                           </p>
-                          <h4 className="mt-1 font-display text-xl font-extrabold">{item.title}</h4>
+                          <h4 className="mt-1 font-display text-xl font-extrabold">
+                            {item.title}
+                            {isDone(item) && <span className={DONE_LABEL_CLASS}>Đã làm</span>}
+                          </h4>
                           <p className="mt-1 line-clamp-2 text-sm text-ink/65">{item.description}</p>
                           <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-ink/60">
                             <span>⭐ {item.points} điểm</span>
@@ -963,7 +1146,10 @@ export default function PythonArena({
                     return (
                       <li key={problemId} className="flex flex-wrap items-center justify-between gap-3 py-3">
                         <div>
-                          <p className="font-display font-bold">{index + 1}. {examProblem.title}</p>
+                          <p className="font-display font-bold">
+                            {index + 1}. {examProblem.title}
+                            {isDone(examProblem) && <span className={DONE_LABEL_CLASS}>Đã làm</span>}
+                          </p>
                           <p className="text-sm text-ink/55">{examProblem.code} · {examProblem.category} · {examProblem.points} điểm</p>
                         </div>
                         <button
@@ -1040,22 +1226,50 @@ export default function PythonArena({
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 id="python-workspace-title" className="text-2xl">Bài làm của bạn</h2>
-                <p className="text-sm text-ink/60">Nhấn Tab để thụt lề · Ctrl + Enter để chạy testcase</p>
+                <p className="text-sm text-ink/60">
+                  Tab để thụt lề · Ctrl + Enter chạy testcase · “Chạy thử” cho phép nhập input như trang Python
+                </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-sm text-ink/60">
+                  Đối chiếu
+                  <select
+                    aria-label="Testcase để đối chiếu khi chạy thử"
+                    value={interactiveCaseIndex}
+                    onChange={(event) => setInteractiveCaseIndex(Number(event.target.value))}
+                    disabled={running || problem.testCases.length === 0}
+                    className="input !w-auto !py-2 !text-sm"
+                  >
+                    {problem.testCases.length === 0
+                      ? <option value={0}>Không có testcase</option>
+                      : problem.testCases.map((_testCase, index) => (
+                        <option key={index} value={index}>Testcase {index + 1}</option>
+                      ))}
+                  </select>
+                </label>
                 {running ? (
                   <button type="button" onClick={stopTests} className="btn-ghost btn-sm !border-rose-200 !text-rose-700 hover:!border-rose-400">
                     ■ Dừng
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={runTests}
-                    disabled={!canRun || problem.testCases.length === 0}
-                    className="btn-secondary btn-sm"
-                  >
-                    ▶ Chạy testcase
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={runTests}
+                      disabled={!canRun || problem.testCases.length === 0}
+                      className="btn-secondary btn-sm"
+                    >
+                      ▶ Chạy testcase
+                    </button>
+                    <button
+                      type="button"
+                      onClick={runInteractive}
+                      disabled={!canRun || problem.testCases.length === 0}
+                      className="btn-ghost btn-sm"
+                    >
+                      ▶ Chạy thử
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1170,6 +1384,58 @@ export default function PythonArena({
               >
                 {resultTab === "terminal" && (
                   <div className="space-y-4">
+                    {(runMode === "interactive" || !!interactiveOutput || !!interactiveCheck) && (
+                      <div className="rounded-xl border border-white/10 bg-black/20 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-emerald-300">
+                            Chạy thử · đối chiếu Testcase {(interactiveCheck?.index ?? interactiveCaseIndex) + 1}
+                          </p>
+                          {interactiveCheck && (
+                            <span className={`text-sm font-extrabold ${
+                              interactiveCheck.passed ? "text-emerald-300" : "text-rose-300"
+                            }`}>
+                              {interactiveCheck.passed ? "✓ Output khớp testcase" : "✗ Output chưa khớp"}
+                            </span>
+                          )}
+                        </div>
+                        <pre className="mt-2 min-h-20 whitespace-pre-wrap break-words font-mono text-sm" aria-live="polite">
+                          {interactiveOutput || (running ? "Đang khởi tạo trình chạy Python..." : "Kết quả sẽ hiển thị tại đây.")}
+                        </pre>
+                        {inputPrompt !== null && (
+                          <form onSubmit={sendInteractiveInput} className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-4">
+                            <label htmlFor="arena-python-stdin" className="w-full text-xs font-bold text-emerald-300">
+                              {inputPrompt || "Chương trình đang chờ input()"}
+                            </label>
+                            <input
+                              id="arena-python-stdin"
+                              autoFocus
+                              value={inputValue}
+                              onChange={(event) => setInputValue(event.target.value)}
+                              className="min-w-0 flex-1 rounded-xl border border-white/15 bg-slate-950 p-3 font-mono text-sm text-white placeholder:text-white/35 focus:border-scratch-400 focus:outline-none"
+                              placeholder="Nhập dữ liệu rồi nhấn Enter (đã sẵn input của testcase)"
+                            />
+                            <button type="submit" className="btn-secondary btn-sm">Gửi</button>
+                          </form>
+                        )}
+                        {interactiveCheck && !interactiveCheck.passed && (
+                          <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                            <div>
+                              <p className="font-bold text-white/60">Output mong đợi</p>
+                              <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-black/25 p-2 font-mono">
+                                {normalizeOutput(interactiveCheck.expected).trimEnd() || "(không có)"}
+                              </pre>
+                            </div>
+                            <div>
+                              <p className="font-bold text-white/60">Output của bạn</p>
+                              <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-rose-400/10 p-2 font-mono text-rose-200">
+                                {normalizeOutput(interactiveCheck.actual).trimEnd() || "(không có output)"}
+                              </pre>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {problem.testCases.map((testCase, index) => {
                       const result = results[index];
                       if (!result) return null;
@@ -1182,9 +1448,9 @@ export default function PythonArena({
                         </div>
                       );
                     })}
-                    {Object.keys(results).length === 0 && (
+                    {Object.keys(results).length === 0 && !interactiveOutput && !interactiveCheck && (
                       <p className="font-mono text-sm text-white/55">
-                        {running ? "Đang chạy testcase..." : "Nhấn “Chạy testcase” để xem output."}
+                        {running ? "Đang chạy testcase..." : "Nhấn “Chạy testcase” để chạy tự động hoặc “Chạy thử” để nhập input."}
                       </p>
                     )}
                   </div>

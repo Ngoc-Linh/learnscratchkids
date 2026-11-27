@@ -163,6 +163,7 @@ export default function PythonArenaManager({
   const [studentsError, setStudentsError] = useState("");
   const [studentFilter, setStudentFilter] = useState("");
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
 
   const problems = groups.flatMap((group) => group.problems);
   const filteredStudents = students.filter((student) => {
@@ -372,6 +373,38 @@ export default function PythonArenaManager({
     }
   }
 
+  async function deleteStudentWork(
+    student: AdminStudent,
+    payload:
+      | { scope: "all" }
+      | { scope: "submission"; problemCode: string }
+      | { scope: "article"; articleId: string }
+      | { scope: "draft"; problemCode: string },
+    label: string,
+    key: string,
+  ) {
+    if (!window.confirm(`Bạn có chắc muốn xóa ${label} của học viên ${student.name}? Hành động này không thể hoàn tác.`)) return;
+    setDeletingKey(key);
+    setStudentsError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/python-arena/submissions", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, userId: student.userId }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Không xóa được bài của học viên.");
+      setExpandedStudentId(student.userId);
+      await loadStudents();
+      setMessage(`Đã xóa ${label} của học viên ${student.name}.`);
+    } catch (deleteError) {
+      setStudentsError(getErrorMessage(deleteError, "Không xóa được bài của học viên."));
+    } finally {
+      setDeletingKey(null);
+    }
+  }
+
   function openSubmissions() {
     setTab("submissions");
     setError("");
@@ -524,7 +557,7 @@ export default function PythonArenaManager({
               <div>
                 <h3 className="font-display text-xl font-extrabold">Danh sách học viên đã nộp bài</h3>
                 <p className="mt-1 text-sm text-ink/60">
-                  Xem điểm, code bài lẻ, bài theo nhóm và bản lưu đang làm của từng bạn. Dữ liệu được tải mới từ máy chủ.
+                  Xem điểm, code bài lẻ, bài theo nhóm và bản lưu đang làm của từng bạn. Admin có thể xóa từng bài hoặc toàn bộ bài của học viên. Dữ liệu được tải mới từ máy chủ.
                 </p>
               </div>
               <button type="button" onClick={loadStudents} disabled={studentsLoading} className="btn-ghost btn-sm">
@@ -550,23 +583,34 @@ export default function PythonArenaManager({
           ) : (
             filteredStudents.map((student) => {
               const isOpen = expandedStudentId === student.userId;
+              const allKey = `all:${student.userId}`;
               return (
                 <article key={student.userId} className="card !p-4">
-                  <button
-                    type="button"
-                    onClick={() => setExpandedStudentId(isOpen ? null : student.userId)}
-                    aria-expanded={isOpen}
-                    className="flex w-full flex-wrap items-center justify-between gap-3 text-left"
-                  >
-                    <span>
-                      <span className="font-display text-xl font-extrabold">{student.name}</span>
-                      {student.phone && <span className="ml-2 text-sm text-ink/55">{student.phone}</span>}
-                      <span className="mt-1 block text-sm text-ink/60">
-                        {student.solvedCount} bài lẻ · {student.articleCount} nhóm · {student.draftCount} bản lưu · cập nhật {formatDateTime(student.lastActivityAt)}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedStudentId(isOpen ? null : student.userId)}
+                      aria-expanded={isOpen}
+                      className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 text-left"
+                    >
+                      <span>
+                        <span className="font-display text-xl font-extrabold">{student.name}</span>
+                        {student.phone && <span className="ml-2 text-sm text-ink/55">{student.phone}</span>}
+                        <span className="mt-1 block text-sm text-ink/60">
+                          {student.solvedCount} bài lẻ · {student.articleCount} nhóm · {student.draftCount} bản lưu · cập nhật {formatDateTime(student.lastActivityAt)}
+                        </span>
                       </span>
-                    </span>
-                    <span className="chip bg-scratch-50 text-scratch-700">{student.totalScore} điểm bài lẻ</span>
-                  </button>
+                      <span className="chip bg-scratch-50 text-scratch-700">{student.totalScore} điểm bài lẻ</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteStudentWork(student, { scope: "all" }, "tất cả bài nộp và bản lưu", allKey)}
+                      disabled={deletingKey !== null}
+                      className="btn-ghost btn-sm !text-rose-700"
+                    >
+                      {deletingKey === allKey ? "Đang xóa..." : "Xóa tất cả bài"}
+                    </button>
+                  </div>
 
                   {isOpen && (
                     <div className="mt-4 space-y-5 border-t border-ink/10 pt-4">
@@ -576,17 +620,30 @@ export default function PythonArenaManager({
                           <p className="mt-2 text-sm text-ink/60">Chưa có bài lẻ.</p>
                         ) : (
                           <div className="mt-2 space-y-3">
-                            {student.submissions.map((item, index) => (
-                              <div key={`${item.problemCode}-${index}`} className="rounded-2xl bg-slate-50 p-3">
-                                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold">
-                                  <span>{item.title} ({item.problemCode})</span>
-                                  <span className="text-emerald-700">{item.score}/{item.maxScore} điểm</span>
-                                  <span className="text-ink/55">⏱ {formatDuration(item.elapsedMs)}</span>
-                                  <span className="text-ink/55">{formatDateTime(item.submittedAt)}</span>
-                                </p>
-                                <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-950 p-3 font-mono text-xs text-emerald-100">{item.code}</pre>
-                              </div>
-                            ))}
+                            {student.submissions.map((item, index) => {
+                              const deleteKey = `submission:${student.userId}:${item.problemCode}:${index}`;
+                              return (
+                                <div key={`${item.problemCode}-${index}`} className="rounded-2xl bg-slate-50 p-3">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold">
+                                      <span>{item.title} ({item.problemCode})</span>
+                                      <span className="text-emerald-700">{item.score}/{item.maxScore} điểm</span>
+                                      <span className="text-ink/55">⏱ {formatDuration(item.elapsedMs)}</span>
+                                      <span className="text-ink/55">{formatDateTime(item.submittedAt)}</span>
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => deleteStudentWork(student, { scope: "submission", problemCode: item.problemCode }, `bài “${item.title}”`, deleteKey)}
+                                      disabled={deletingKey !== null}
+                                      className="btn-ghost btn-sm !text-rose-700"
+                                    >
+                                      {deletingKey === deleteKey ? "Đang xóa..." : "Xóa bài"}
+                                    </button>
+                                  </div>
+                                  <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-950 p-3 font-mono text-xs text-emerald-100">{item.code}</pre>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </section>
@@ -597,14 +654,26 @@ export default function PythonArenaManager({
                           <p className="mt-2 text-sm text-ink/60">Chưa nộp nhóm bài nào.</p>
                         ) : (
                           <div className="mt-2 space-y-3">
-                            {student.articles.map((item) => (
-                              <div key={item.articleId} className="rounded-2xl bg-slate-50 p-3">
-                                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold">
-                                  <span>{item.title} ({item.articleCode})</span>
-                                  <span className="text-emerald-700">{item.totalScore}/{item.maxScore} điểm</span>
-                                  <span className="text-ink/55">⏱ {formatDuration(item.elapsedMs)}</span>
-                                  <span className="text-ink/55">{formatDateTime(item.updatedAt)}</span>
-                                </p>
+                            {student.articles.map((item) => {
+                              const deleteKey = `article:${student.userId}:${item.articleId}`;
+                              return (
+                                <div key={item.articleId} className="rounded-2xl bg-slate-50 p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold">
+                                    <span>{item.title} ({item.articleCode})</span>
+                                    <span className="text-emerald-700">{item.totalScore}/{item.maxScore} điểm</span>
+                                    <span className="text-ink/55">⏱ {formatDuration(item.elapsedMs)}</span>
+                                    <span className="text-ink/55">{formatDateTime(item.updatedAt)}</span>
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteStudentWork(student, { scope: "article", articleId: item.articleId }, `nhóm bài “${item.title}”`, deleteKey)}
+                                    disabled={deletingKey !== null}
+                                    className="btn-ghost btn-sm !text-rose-700"
+                                  >
+                                    {deletingKey === deleteKey ? "Đang xóa..." : "Xóa nhóm"}
+                                  </button>
+                                </div>
                                 <ol className="mt-3 space-y-3">
                                   {(Array.isArray(item.answers) ? item.answers : []).map((answer, index) => (
                                     <li key={`${answer?.problemCode}-${index}`} className="rounded-xl bg-white p-3">
@@ -616,7 +685,8 @@ export default function PythonArenaManager({
                                   ))}
                                 </ol>
                               </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </section>
@@ -627,12 +697,25 @@ export default function PythonArenaManager({
                           <p className="mt-2 text-sm text-ink/60">Chưa có bản lưu.</p>
                         ) : (
                           <div className="mt-2 space-y-3">
-                            {student.drafts.map((item, index) => (
-                              <div key={`${item.problemCode}-${index}`} className="rounded-2xl bg-slate-50 p-3">
-                                <p className="text-sm font-bold">{item.title} ({item.problemCode}) · {formatDateTime(item.updatedAt)}</p>
-                                <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-950 p-3 font-mono text-xs text-emerald-100">{item.code}</pre>
-                              </div>
-                            ))}
+                            {student.drafts.map((item, index) => {
+                              const deleteKey = `draft:${student.userId}:${item.problemCode}:${index}`;
+                              return (
+                                <div key={`${item.problemCode}-${index}`} className="rounded-2xl bg-slate-50 p-3">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="text-sm font-bold">{item.title} ({item.problemCode}) · {formatDateTime(item.updatedAt)}</p>
+                                    <button
+                                      type="button"
+                                      onClick={() => deleteStudentWork(student, { scope: "draft", problemCode: item.problemCode }, `bản lưu của bài “${item.title}”`, deleteKey)}
+                                      disabled={deletingKey !== null}
+                                      className="btn-ghost btn-sm !text-rose-700"
+                                    >
+                                      {deletingKey === deleteKey ? "Đang xóa..." : "Xóa bản lưu"}
+                                    </button>
+                                  </div>
+                                  <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-950 p-3 font-mono text-xs text-emerald-100">{item.code}</pre>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </section>
