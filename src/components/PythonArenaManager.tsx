@@ -47,6 +47,68 @@ type ExamForm = {
 type ManagedArticle = ManagedExam;
 type ArticleForm = ExamForm;
 
+type AdminAnswer = {
+  problemCode: string;
+  title?: string;
+  code: string;
+  score: number;
+  maxScore: number;
+  passedCount: number;
+  testCount: number;
+};
+
+type AdminStudent = {
+  userId: string;
+  name: string;
+  phone: string | null;
+  solvedCount: number;
+  totalScore: number;
+  articleCount: number;
+  draftCount: number;
+  lastActivityAt: string;
+  submissions: {
+    problemCode: string;
+    title: string;
+    score: number;
+    maxScore: number;
+    elapsedMs: number;
+    code: string;
+    submittedAt: string;
+  }[];
+  articles: {
+    articleId: string;
+    articleCode: string;
+    title: string;
+    totalScore: number;
+    maxScore: number;
+    elapsedMs: number;
+    updatedAt: string;
+    answers: AdminAnswer[];
+  }[];
+  drafts: {
+    problemCode: string;
+    title: string;
+    code: string;
+    updatedAt: string;
+  }[];
+};
+
+function formatDuration(ms: number) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return hours > 0
+    ? `${hours}h ${pad(minutes)}m ${pad(seconds)}s`
+    : `${minutes}m ${pad(seconds)}s`;
+}
+
+function formatDateTime(iso: string) {
+  const timestamp = new Date(iso).getTime();
+  return Number.isNaN(timestamp) ? "—" : new Date(timestamp).toLocaleString("vi-VN");
+}
+
 const emptyProblem = (groupId: string): ProblemForm => ({
   code: "",
   title: "",
@@ -86,7 +148,7 @@ export default function PythonArenaManager({
   articles: ManagedArticle[];
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"problems" | "exams" | "articles">("problems");
+  const [tab, setTab] = useState<"problems" | "exams" | "articles" | "submissions">("problems");
   const [problemId, setProblemId] = useState<string | null>(null);
   const [problemForm, setProblemForm] = useState<ProblemForm>(() => emptyProblem(groups[0]?.id ?? ""));
   const [examId, setExamId] = useState<string | null>(null);
@@ -96,8 +158,20 @@ export default function PythonArenaManager({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [students, setStudents] = useState<AdminStudent[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(false);
+  const [studentsError, setStudentsError] = useState("");
+  const [studentFilter, setStudentFilter] = useState("");
+  const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
 
   const problems = groups.flatMap((group) => group.problems);
+  const filteredStudents = students.filter((student) => {
+    const keyword = studentFilter.trim().toLowerCase();
+    if (!keyword) return true;
+    return student.name.toLowerCase().includes(keyword)
+      || (student.phone ?? "").includes(keyword)
+      || student.submissions.some((item) => `${item.problemCode} ${item.title}`.toLowerCase().includes(keyword));
+  });
 
   function editProblem(problem: PythonProblem, groupId: string) {
     setTab("problems");
@@ -281,29 +355,63 @@ export default function PythonArenaManager({
     }
   }
 
+  async function loadStudents() {
+    setStudentsLoading(true);
+    setStudentsError("");
+    try {
+      const response = await fetch("/api/admin/python-arena/submissions", { cache: "no-store" });
+      const payload = await response.json() as { students?: AdminStudent[]; error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Không tải được danh sách bài nộp.");
+      const loaded = Array.isArray(payload.students) ? payload.students : [];
+      setStudents(loaded);
+      setExpandedStudentId((current) => current ?? loaded[0]?.userId ?? null);
+    } catch (loadError) {
+      setStudentsError(getErrorMessage(loadError, "Không tải được danh sách bài nộp."));
+    } finally {
+      setStudentsLoading(false);
+    }
+  }
+
+  function openSubmissions() {
+    setTab("submissions");
+    setError("");
+    setMessage("");
+    void loadStudents();
+  }
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Quản lý nội dung Python">
-        {([
-          { id: "problems" as const, label: `Bài tập (${problems.length})` },
-          { id: "articles" as const, label: `Nhóm bài tập (${articles.length})` },
-          { id: "exams" as const, label: `Kỳ thi (${exams.length})` },
-        ]).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            onClick={() => {
-              setTab(item.id);
-              setError("");
-              setMessage("");
-            }}
-            className={tab === item.id ? "btn-primary btn-sm" : "btn-ghost btn-sm"}
-          >
-            {item.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Quản lý nội dung Python">
+          {([
+            { id: "problems" as const, label: `Bài tập (${problems.length})` },
+            { id: "articles" as const, label: `Nhóm bài tập (${articles.length})` },
+            { id: "exams" as const, label: `Kỳ thi (${exams.length})` },
+          ]).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              onClick={() => {
+                setTab(item.id);
+                setError("");
+                setMessage("");
+              }}
+              className={tab === item.id ? "btn-primary btn-sm" : "btn-ghost btn-sm"}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={openSubmissions}
+          disabled={studentsLoading}
+          className={tab === "submissions" ? "btn-primary btn-sm" : "btn-secondary btn-sm"}
+        >
+          {studentsLoading ? "Đang tải..." : "Xem bài nộp của học viên"}
+        </button>
       </div>
       {error && <p className="alert-error" role="alert">{error}</p>}
       {message && <p className="alert-ok" role="status">{message}</p>}
@@ -408,6 +516,132 @@ export default function PythonArenaManager({
             </fieldset>
             <button type="submit" disabled={busy || problems.length === 0} className="btn-primary">{busy ? "Đang lưu..." : examId ? "Lưu thay đổi" : "Tạo kỳ thi"}</button>
           </form>
+        </div>
+      ) : tab === "submissions" ? (
+        <div className="space-y-4">
+          <section className="card !p-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h3 className="font-display text-xl font-extrabold">Danh sách học viên đã nộp bài</h3>
+                <p className="mt-1 text-sm text-ink/60">
+                  Xem điểm, code bài lẻ, bài theo nhóm và bản lưu đang làm của từng bạn. Dữ liệu được tải mới từ máy chủ.
+                </p>
+              </div>
+              <button type="button" onClick={loadStudents} disabled={studentsLoading} className="btn-ghost btn-sm">
+                {studentsLoading ? "Đang tải..." : "Tải lại"}
+              </button>
+            </div>
+            {studentsError && <p className="alert-error mt-3" role="alert">{studentsError}</p>}
+            <label className="mt-4 block text-sm font-bold">
+              Tìm học viên / mã bài
+              <input
+                value={studentFilter}
+                onChange={(event) => setStudentFilter(event.target.value)}
+                placeholder="Tên, số điện thoại hoặc mã bài"
+                className="input !text-base"
+              />
+            </label>
+          </section>
+
+          {studentsLoading && students.length === 0 ? (
+            <p className="card text-ink/60">Đang tải bài nộp...</p>
+          ) : filteredStudents.length === 0 ? (
+            <p className="card text-ink/60">Chưa có học viên nào nộp bài (hoặc không khớp từ khóa).</p>
+          ) : (
+            filteredStudents.map((student) => {
+              const isOpen = expandedStudentId === student.userId;
+              return (
+                <article key={student.userId} className="card !p-4">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedStudentId(isOpen ? null : student.userId)}
+                    aria-expanded={isOpen}
+                    className="flex w-full flex-wrap items-center justify-between gap-3 text-left"
+                  >
+                    <span>
+                      <span className="font-display text-xl font-extrabold">{student.name}</span>
+                      {student.phone && <span className="ml-2 text-sm text-ink/55">{student.phone}</span>}
+                      <span className="mt-1 block text-sm text-ink/60">
+                        {student.solvedCount} bài lẻ · {student.articleCount} nhóm · {student.draftCount} bản lưu · cập nhật {formatDateTime(student.lastActivityAt)}
+                      </span>
+                    </span>
+                    <span className="chip bg-scratch-50 text-scratch-700">{student.totalScore} điểm bài lẻ</span>
+                  </button>
+
+                  {isOpen && (
+                    <div className="mt-4 space-y-5 border-t border-ink/10 pt-4">
+                      <section>
+                        <h4 className="font-display text-lg font-extrabold">Bài lẻ đã nộp ({student.submissions.length})</h4>
+                        {student.submissions.length === 0 ? (
+                          <p className="mt-2 text-sm text-ink/60">Chưa có bài lẻ.</p>
+                        ) : (
+                          <div className="mt-2 space-y-3">
+                            {student.submissions.map((item, index) => (
+                              <div key={`${item.problemCode}-${index}`} className="rounded-2xl bg-slate-50 p-3">
+                                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold">
+                                  <span>{item.title} ({item.problemCode})</span>
+                                  <span className="text-emerald-700">{item.score}/{item.maxScore} điểm</span>
+                                  <span className="text-ink/55">⏱ {formatDuration(item.elapsedMs)}</span>
+                                  <span className="text-ink/55">{formatDateTime(item.submittedAt)}</span>
+                                </p>
+                                <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-950 p-3 font-mono text-xs text-emerald-100">{item.code}</pre>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+
+                      <section>
+                        <h4 className="font-display text-lg font-extrabold">Bài theo nhóm đã nộp ({student.articles.length})</h4>
+                        {student.articles.length === 0 ? (
+                          <p className="mt-2 text-sm text-ink/60">Chưa nộp nhóm bài nào.</p>
+                        ) : (
+                          <div className="mt-2 space-y-3">
+                            {student.articles.map((item) => (
+                              <div key={item.articleId} className="rounded-2xl bg-slate-50 p-3">
+                                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold">
+                                  <span>{item.title} ({item.articleCode})</span>
+                                  <span className="text-emerald-700">{item.totalScore}/{item.maxScore} điểm</span>
+                                  <span className="text-ink/55">⏱ {formatDuration(item.elapsedMs)}</span>
+                                  <span className="text-ink/55">{formatDateTime(item.updatedAt)}</span>
+                                </p>
+                                <ol className="mt-3 space-y-3">
+                                  {(Array.isArray(item.answers) ? item.answers : []).map((answer, index) => (
+                                    <li key={`${answer?.problemCode}-${index}`} className="rounded-xl bg-white p-3">
+                                      <p className="text-sm font-bold">
+                                        {answer?.title ?? answer?.problemCode ?? `Bài ${index + 1}`} · {answer?.score ?? 0}/{answer?.maxScore ?? 0} điểm · {answer?.passedCount ?? 0}/{answer?.testCount ?? 0} testcase đạt
+                                      </p>
+                                      <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-950 p-3 font-mono text-xs text-emerald-100">{answer?.code ?? ""}</pre>
+                                    </li>
+                                  ))}
+                                </ol>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+
+                      <section>
+                        <h4 className="font-display text-lg font-extrabold">Code đã lưu / đang làm ({student.drafts.length})</h4>
+                        {student.drafts.length === 0 ? (
+                          <p className="mt-2 text-sm text-ink/60">Chưa có bản lưu.</p>
+                        ) : (
+                          <div className="mt-2 space-y-3">
+                            {student.drafts.map((item, index) => (
+                              <div key={`${item.problemCode}-${index}`} className="rounded-2xl bg-slate-50 p-3">
+                                <p className="text-sm font-bold">{item.title} ({item.problemCode}) · {formatDateTime(item.updatedAt)}</p>
+                                <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-950 p-3 font-mono text-xs text-emerald-100">{item.code}</pre>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                    </div>
+                  )}
+                </article>
+              );
+            })
+          )}
         </div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(20rem,0.7fr)]">

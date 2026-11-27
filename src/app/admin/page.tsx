@@ -202,7 +202,7 @@ export default async function AdminPage() {
           <p className="text-sm font-extrabold uppercase tracking-widest text-scratch-600">Đấu trường</p>
           <h2 className="mt-1 text-3xl">Quản lý bài tập và kỳ thi Python</h2>
           <p className="mt-2 max-w-3xl text-ink/60">
-            Nhập đề từ Word, thêm/sửa/xóa bài tập, gộp bài thành nhóm bài tập (article) và quản lý kỳ thi gồm các bài được chọn.
+            Nhập đề từ Word, thêm/sửa/xóa bài tập, gộp bài thành nhóm bài tập (article), quản lý kỳ thi và xem danh sách bài nộp và chi tiết bài làm của học viên.
           </p>
         </div>
         <PythonArenaImporter

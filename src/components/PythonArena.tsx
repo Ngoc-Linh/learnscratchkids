@@ -47,6 +47,12 @@ type SavedArticleResult = {
   answers: SavedArticleAnswer[];
 };
 
+type SavedProblemDraft = {
+  problemCode: string;
+  code: string;
+  updatedAt?: string;
+};
+
 function formatDuration(totalSeconds: number) {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(seconds / 3600);
@@ -80,9 +86,9 @@ export default function PythonArena({
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
   const [examStartedAt, setExamStartedAt] = useState<number | null>(null);
   const [articleStartedAt, setArticleStartedAt] = useState<number | null>(null);
+  const [sessionEndedAt, setSessionEndedAt] = useState<number | null>(null);
   const [practiceStartedAt, setPracticeStartedAt] = useState<number | null>(null);
   const [practiceProblemOpened, setPracticeProblemOpened] = useState(false);
-  const [code, setCode] = useState(problems[0]?.starterCode ?? "");
   const [attempts, setAttempts] = useState<Record<string, ProblemAttempt>>({});
   const [resultTab, setResultTab] = useState<ResultTab>("testcases");
   const [running, setRunning] = useState(false);
@@ -99,8 +105,10 @@ export default function PythonArena({
   const workerRef = useRef<Worker | null>(null);
   const timeoutRef = useRef<number | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
-  const lineCount = code.split("\n").length;
   const problem = problems.find(({ id }) => id === selectedId) ?? problems[0];
+  // Code hiển thị luôn lấy từ attempt đã lưu (hoặc draft nạp từ server) của bài đang mở.
+  const code = problem ? attempts[problem.id]?.code ?? problem.starterCode : "";
+  const lineCount = code.split("\n").length;
   const selectedExam = exams.find(({ id }) => id === selectedExamId);
   const selectedArticle = articles.find(({ id }) => id === selectedArticleId);
   const activeCollection = selectedExam ?? selectedArticle;
@@ -108,12 +116,14 @@ export default function PythonArena({
   const sessionStartedAt = activeCollection
     ? selectedExam ? examStartedAt : articleStartedAt
     : loggedIn ? practiceStartedAt : null;
-  const elapsedMs = sessionStartedAt ? Math.max(0, now - sessionStartedAt) : 0;
+  const sessionEnded = sessionEndedAt !== null;
+  const clockNow = sessionEndedAt ?? now;
+  const elapsedMs = sessionStartedAt ? Math.max(0, clockNow - sessionStartedAt) : 0;
   const remainingSeconds = activeCollection && sessionStartedAt
-    ? Math.max(0, activeCollection.durationMinutes * 60 - Math.floor((now - sessionStartedAt) / 1000))
+    ? Math.max(0, activeCollection.durationMinutes * 60 - Math.floor((clockNow - sessionStartedAt) / 1000))
     : null;
   const sessionExpired = !!activeCollection && remainingSeconds === 0 && sessionStartedAt !== null;
-  const canRun = !running && (!activeCollection || (sessionStartedAt !== null && !sessionExpired));
+  const canRun = !running && !sessionEnded && (!activeCollection || (sessionStartedAt !== null && !sessionExpired));
   const results = problem ? attempts[problem.id]?.results ?? {} : {};
   const hasCompleteFor = (item?: PythonProblem) => !!item &&
     item.testCases.length > 0 &&
@@ -127,7 +137,7 @@ export default function PythonArena({
   const allCollectionComplete = !!activeCollection &&
     collectionProblems.length === activeCollection.problemIds.length &&
     collectionProblems.every((item) => hasCompleteFor(item)) &&
-    sessionStartedAt !== null && !sessionExpired;
+    sessionStartedAt !== null && !sessionExpired && !sessionEnded;
   const hasCompleteTestRun = hasCompleteFor(problem);
   const passedCount = problem
     ? problem.testCases.reduce((count, testCase, index) => {
@@ -175,6 +185,43 @@ export default function PythonArena({
     }
   }, [loggedIn]);
 
+  const loadDrafts = useCallback(async (problemCodes: string[], signal?: AbortSignal) => {
+    if (!loggedIn || problemCodes.length === 0) return;
+    const uniqueCodes = [...new Set(problemCodes)].slice(0, 100);
+    const response = await fetch(`/api/python-arena/drafts?problemCodes=${encodeURIComponent(uniqueCodes.join(","))}`, { signal });
+    const payload = await response.json() as { drafts?: SavedProblemDraft[]; error?: string };
+    if (!response.ok) throw new Error(payload.error ?? "Không tải được bài đã lưu.");
+    if (signal?.aborted || !Array.isArray(payload.drafts)) return;
+    const draftByCode = new Map(payload.drafts.map((draft) => [draft.problemCode, draft.code]));
+    setAttempts((current) => {
+      const next = { ...current };
+      for (const item of problems) {
+        const savedCode = draftByCode.get(item.code);
+        if (!savedCode) continue;
+        const existing = next[item.id];
+        // Không ghi đè code người dùng đang soạn; chỉ nạp khi bài chưa có code hoặc còn code khởi đầu.
+        if (!existing || !existing.code || existing.code === item.starterCode) {
+          next[item.id] = { code: savedCode, results: existing?.results ?? {} };
+        }
+      }
+      return next;
+    });
+  }, [loggedIn, problems]);
+
+  const saveDrafts = useCallback(async (items: { problemCode: string; code: string }[]) => {
+    if (!loggedIn || items.length === 0) return;
+    const byCode = new Map<string, string>();
+    for (const item of items) {
+      if (item.code.trim()) byCode.set(item.problemCode, item.code);
+    }
+    const payload = [...byCode].map(([problemCode, code]) => ({ problemCode, code }));
+    if (payload.length === 0) return;
+    const response = await sendJson("/api/python-arena/drafts", "POST", { items: payload });
+    if (!response.ok) {
+      throw new Error(response.data?.error ?? "Không lưu được bài đã làm.");
+    }
+  }, [loggedIn]);
+
   useEffect(() => {
     if (!selectedArticleId || !loggedIn) {
       setSavedArticleResult(null);
@@ -186,6 +233,25 @@ export default function PythonArena({
     });
     return () => controller.abort();
   }, [selectedArticleId, loggedIn, loadSavedArticleResult]);
+
+  useEffect(() => {
+    if (section !== "problems" || articles.length > 0) return;
+    void loadDrafts(problems.map((item) => item.code)).catch(() => {
+      // Không chặn học viên làm bài nếu không tải được bản lưu cũ.
+    });
+  }, [section, articles.length, problems, loadDrafts]);
+
+  useEffect(() => {
+    if (!selectedArticleId) return;
+    const article = articles.find((item) => item.id === selectedArticleId);
+    if (!article) return;
+    const codes = article.problemIds
+      .map((id) => problems.find((item) => item.id === id)?.code)
+      .filter((code): code is string => !!code);
+    void loadDrafts(codes).catch(() => {
+      // Giữ nguyên code đang soạn nếu không tải được bản lưu.
+    });
+  }, [selectedArticleId, articles, problems, loadDrafts]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -259,13 +325,13 @@ export default function PythonArena({
     const nextProblem = problems.find(({ id: problemId }) => problemId === id);
     if (!nextProblem) return;
     setSelectedId(id);
-    setCode(attempts[id]?.code ?? nextProblem.starterCode);
     setResultTab("testcases");
     setRunError("");
     setSubmissionMessage("");
     setGroupSubmissionMessage("");
     setRunning(false);
     if (!isCollectionProblem) {
+      setSessionEndedAt(null);
       setPracticeProblemOpened(true);
       if (loggedIn) {
         const openedAt = Date.now();
@@ -291,14 +357,21 @@ export default function PythonArena({
     }
     setPracticeProblemOpened(false);
     setGroupSubmissionMessage("");
+    setSessionEndedAt(null);
     selectProblem(collection.problemIds[0], true);
+    const codes = collection.problemIds
+      .map((id) => problems.find((item) => item.id === id)?.code)
+      .filter((code): code is string => !!code);
+    void loadDrafts(codes).catch(() => {
+      // Vẫn cho làm bài mới nếu không tải được code đã lưu.
+    });
   }
 
   function startSession() {
     if (!activeCollection) return;
     stopWorker();
     resetAttempts(activeCollection.problemIds);
-    setCode(problems.find((item) => item.id === selectedId)?.starterCode ?? "");
+    setSessionEndedAt(null);
     setResultTab("testcases");
     setRunError("");
     setSubmissionMessage("");
@@ -306,6 +379,12 @@ export default function PythonArena({
     if (selectedExam) setExamStartedAt(Date.now());
     else setArticleStartedAt(Date.now());
     setNow(Date.now());
+    const codes = activeCollection.problemIds
+      .map((id) => problems.find((item) => item.id === id)?.code)
+      .filter((code): code is string => !!code);
+    void loadDrafts(codes).catch(() => {
+      // Bài mới vẫn dùng code khởi đầu nếu không tải được bản lưu.
+    });
   }
 
   function runTests() {
@@ -379,8 +458,72 @@ export default function PythonArena({
     setResultTab("problems");
   }
 
+  async function submitOne(
+    item: PythonProblem,
+    itemCode: string,
+    itemResults: Record<number, TestResult>,
+    elapsed: number,
+  ) {
+    const response = await sendJson("/api/python-arena/submissions", "POST", {
+      problemCode: item.code,
+      code: itemCode,
+      elapsedMs: elapsed,
+      testResults: item.testCases.map((_testCase, index) => ({
+        output: itemResults[index]?.output ?? "",
+        error: itemResults[index]?.error,
+      })),
+    });
+    if (!response.ok) {
+      throw new Error(response.data?.error ?? `Không thể nộp bài “${item.title}”.`);
+    }
+    const score = typeof response.data?.score === "number" ? response.data.score : 0;
+    const maxScore = typeof response.data?.maxScore === "number" ? response.data.maxScore : item.points;
+    return { score, maxScore, recordUpdated: !!response.data?.recordUpdated };
+  }
+
+  async function submitArticleAnswers(items: PythonProblem[], elapsed: number, early = false) {
+    if (!selectedArticle || !loggedIn || groupSubmitting || items.length === 0) return;
+    setGroupSubmitting(true);
+    setRunError("");
+    setGroupSubmissionMessage("");
+    const answers = items.map((item) => ({
+      problemCode: item.code,
+      code: attempts[item.id]?.code ?? "",
+      testResults: item.testCases.map((_testCase, index) => ({
+        output: attempts[item.id]?.results[index]?.output ?? "",
+        error: attempts[item.id]?.results[index]?.error,
+      })),
+    }));
+    try {
+      const response = await sendJson("/api/python-arena/article-submissions", "POST", {
+        articleId: selectedArticle.id,
+        elapsedMs: elapsed,
+        answers,
+      });
+      if (!response.ok) {
+        throw new Error(response.data?.error ?? "Không thể nộp nhóm bài. Vui lòng thử lại.");
+      }
+      const totalScore = typeof response.data?.totalScore === "number" ? response.data.totalScore : 0;
+      const maxScore = typeof response.data?.maxScore === "number" ? response.data.maxScore : 0;
+      const prefix = early ? "Đã nộp sớm" : "Đã nộp";
+      setGroupSubmissionMessage(
+        response.data?.recordUpdated
+          ? `${prefix} ${answers.length} bài: ${totalScore}/${maxScore} điểm nhóm, kèm code từng bài.`
+          : `Nhóm đã được ghi nhận (${totalScore}/${maxScore}); kỷ lục hiện tại của bạn tốt hơn.`,
+      );
+      void loadSavedArticleResult(selectedArticle.id).catch(() => {
+        // Bỏ qua lỗi tải lại; kết quả nộp vẫn đã được lưu.
+      });
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : "Không thể nộp nhóm bài.");
+      setResultTab("problems");
+    } finally {
+      setGroupSubmitting(false);
+    }
+  }
+
   async function submitAnswer() {
-    if (!problem || !loggedIn || !hasCompleteTestRun || !canRun) return;
+    if (!problem || !loggedIn || !hasCompleteTestRun || !canRun || sessionEnded) return;
     if (sessionExpired) {
       setRunError(`Đã hết giờ ${collectionLabel.toLowerCase()}. Không thể nộp thêm bài.`);
       setResultTab("problems");
@@ -390,65 +533,105 @@ export default function PythonArena({
     setRunError("");
     setSubmissionMessage("");
     const elapsed = Math.max(0, Date.now() - (activeCollection ? sessionStartedAt ?? Date.now() : practiceStartedAt ?? Date.now()));
-    const response = await sendJson("/api/python-arena/submissions", "POST", {
-      problemCode: problem.code,
-      code,
-      elapsedMs: elapsed,
-      testResults: problem.testCases.map((_testCase, index) => ({
-        output: results[index]?.output ?? "",
-        error: results[index]?.error,
-      })),
-    });
-    setSubmitting(false);
-    if (!response.ok) {
-      setRunError(response.data?.error ?? "Không thể nộp bài. Vui lòng thử lại.");
+    try {
+      const result = await submitOne(problem, code, results, elapsed);
+      setSubmissionMessage(
+        result.recordUpdated
+          ? `Đã nộp bài thành công: ${result.score}/${result.maxScore} điểm. Code đã được lưu lại.`
+          : `Bài đã được ghi nhận (${result.score}/${result.maxScore}); kỷ lục hiện tại của bạn tốt hơn. Code đã được lưu lại.`,
+      );
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : "Không thể nộp bài. Vui lòng thử lại.");
       setResultTab("problems");
-      return;
+    } finally {
+      setSubmitting(false);
     }
-    const score = typeof response.data?.score === "number" ? response.data.score : 0;
-    const maxScore = typeof response.data?.maxScore === "number" ? response.data.maxScore : problem.points;
-    setSubmissionMessage(
-      response.data?.recordUpdated
-        ? `Đã nộp bài thành công: ${score}/${maxScore} điểm.`
-        : `Bài đã được ghi nhận (${score}/${maxScore}); kỷ lục hiện tại của bạn tốt hơn.`,
-    );
   }
 
   async function submitArticle() {
-    if (!selectedArticle || !loggedIn || !sessionStartedAt || sessionExpired || !allCollectionComplete || groupSubmitting) return;
-    setGroupSubmitting(true);
+    if (!selectedArticle || !loggedIn || !sessionStartedAt || sessionExpired || !allCollectionComplete || groupSubmitting || sessionEnded) return;
+    await submitArticleAnswers(collectionProblems, Math.max(0, Date.now() - sessionStartedAt));
+  }
+
+  // Kết thúc sớm: lưu toàn bộ code đã làm, nộp các bài đã chạy xong testcase rồi khóa bài.
+  async function finishSession() {
+    if (!loggedIn || !sessionStartedAt || sessionEnded || submitting || groupSubmitting) return;
+    stopWorker();
+    setRunning(false);
+    const endedAt = Date.now();
+    setSessionEndedAt(endedAt);
     setRunError("");
+    setSubmissionMessage("");
     setGroupSubmissionMessage("");
-    const answers = collectionProblems.map((item) => ({
-      problemCode: item.code,
-      code: attempts[item.id]?.code ?? "",
-      testResults: item.testCases.map((_testCase, index) => ({
-        output: attempts[item.id]?.results[index]?.output ?? "",
-        error: attempts[item.id]?.results[index]?.error,
-      })),
-    }));
-    const response = await sendJson("/api/python-arena/article-submissions", "POST", {
-      articleId: selectedArticle.id,
-      elapsedMs: Math.max(0, Date.now() - sessionStartedAt),
-      answers,
-    });
-    setGroupSubmitting(false);
-    if (!response.ok) {
-      setRunError(response.data?.error ?? "Không thể nộp nhóm bài. Vui lòng thử lại.");
-      setResultTab("problems");
-      return;
+
+    const workItems = activeCollection ? collectionProblems : problem ? [problem] : [];
+    const drafts = workItems
+      .map((item) => ({ problemCode: item.code, code: attempts[item.id]?.code ?? "" }))
+      .filter((item) => item.code.trim());
+    let savedCode = true;
+    try {
+      await saveDrafts(drafts);
+    } catch {
+      savedCode = false;
     }
-    const totalScore = typeof response.data?.totalScore === "number" ? response.data.totalScore : 0;
-    const maxScore = typeof response.data?.maxScore === "number" ? response.data.maxScore : 0;
-    const resultCount = Array.isArray(response.data?.results) ? response.data.results.length : answers.length;
-    setGroupSubmissionMessage(
-      response.data?.recordUpdated
-        ? `Đã lưu ${resultCount} bài: ${totalScore}/${maxScore} điểm nhóm, kèm code từng bài.`
-        : `Nhóm đã được ghi nhận (${totalScore}/${maxScore}); kỷ lục hiện tại của bạn tốt hơn.`,
-    );
-    void loadSavedArticleResult(selectedArticle.id).catch(() => {
-      // Bỏ qua lỗi tải lại; kết quả nộp vẫn đã được lưu.
+    const elapsed = Math.max(0, endedAt - sessionStartedAt);
+    const completed = workItems.filter((item) => hasCompleteFor(item));
+
+    try {
+      if (selectedArticle) {
+        if (completed.length > 0) await submitArticleAnswers(completed, elapsed, true);
+        else setGroupSubmissionMessage("Đã lưu bài làm. Chưa có bài nào chạy xong testcase để chấm điểm.");
+      } else if (selectedExam) {
+        if (completed.length > 0) {
+          setSubmitting(true);
+          let score = 0;
+          let maxScore = 0;
+          for (const item of completed) {
+            const result = await submitOne(item, attempts[item.id]?.code ?? "", attempts[item.id]?.results ?? {}, elapsed);
+            score += result.score;
+            maxScore += result.maxScore;
+          }
+          setSubmitting(false);
+          setSubmissionMessage(`Đã nộp sớm ${completed.length} bài: ${score}/${maxScore} điểm; code đã được lưu lại.`);
+        } else {
+          setSubmissionMessage("Đã lưu bài làm. Chưa có bài nào chạy xong testcase để chấm điểm.");
+        }
+      } else if (problem && hasCompleteFor(problem)) {
+        const result = await submitOne(problem, code, results, elapsed);
+        setSubmissionMessage(`Đã nộp sớm bài này: ${result.score}/${result.maxScore} điểm. Code đã được lưu lại.`);
+      } else {
+        setSubmissionMessage("Đã lưu bài làm. Chưa chạy xong testcase để chấm điểm.");
+      }
+    } catch (error) {
+      setSubmitting(false);
+      setRunError(error instanceof Error ? error.message : "Không thể nộp bài sớm. Vui lòng thử lại.");
+      setResultTab("problems");
+    }
+    if (!savedCode) {
+      setRunError("Bài đã nộp nhưng không lưu được code. Hãy kiểm tra kết nối rồi thử lại.");
+      setResultTab("problems");
+    }
+  }
+
+  function restartSession() {
+    if (!sessionEnded) return;
+    const startedAt = Date.now();
+    setSessionEndedAt(null);
+    if (selectedExam) setExamStartedAt(startedAt);
+    else if (selectedArticle) setArticleStartedAt(startedAt);
+    else setPracticeStartedAt(startedAt);
+    setNow(startedAt);
+    setRunError("");
+    setSubmissionMessage("");
+    setGroupSubmissionMessage("");
+    void loadDrafts(workItemCodes()).catch(() => {
+      // Giữ code hiện tại nếu không tải được bản lưu.
     });
+  }
+
+  function workItemCodes() {
+    const items = activeCollection ? collectionProblems : problem ? [problem] : [];
+    return items.map((item) => item.code);
   }
 
   function editIndentation(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -461,7 +644,6 @@ export default function PythonArena({
       event.preventDefault();
       const textarea = event.currentTarget;
       textarea.setRangeText("    ", textarea.selectionStart, textarea.selectionEnd, "end");
-      setCode(textarea.value);
       setAttemptCode(problem.id, textarea.value);
     }
   }
@@ -501,6 +683,7 @@ export default function PythonArena({
               aria-controls="arena-tabpanel"
               onClick={() => {
                 setSection(tab.id);
+                setSessionEndedAt(null);
                 if (tab.id === "problems") {
                   setSelectedExamId(null);
                   setExamStartedAt(null);
@@ -576,9 +759,16 @@ export default function PythonArena({
                         <h3 id="article-problems-title" className="mt-1 text-2xl">{selectedArticle.title} — Danh sách đề</h3>
                       </div>
                       {sessionStartedAt ? (
-                        <span className={`chip ${sessionExpired ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`} aria-live="polite">
-                          {sessionExpired ? "Hết giờ" : `⏱ Còn ${formatDuration(remainingSeconds ?? 0)}`}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`chip ${sessionExpired || sessionEnded ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`} aria-live="polite">
+                            {sessionEnded ? "Đã kết thúc" : sessionExpired ? "Hết giờ" : `⏱ Còn ${formatDuration(remainingSeconds ?? 0)}`}
+                          </span>
+                          {!sessionEnded && !sessionExpired && (
+                            <button type="button" onClick={finishSession} className="btn-ghost btn-sm" disabled={submitting || groupSubmitting}>
+                              Kết thúc bài
+                            </button>
+                          )}
+                        </div>
                       ) : (
                         <button type="button" onClick={startSession} className="btn-primary btn-sm">Bắt đầu làm bài</button>
                       )}
@@ -752,9 +942,16 @@ export default function PythonArena({
                     <h3 id="exam-problems-title" className="mt-1 text-2xl">{selectedExam.title} — Danh sách đề</h3>
                   </div>
                   {sessionStartedAt ? (
-                    <span className={`chip ${sessionExpired ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`} aria-live="polite">
-                      {sessionExpired ? "Hết giờ" : `⏱ Còn ${formatDuration(remainingSeconds ?? 0)}`}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`chip ${sessionExpired || sessionEnded ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`} aria-live="polite">
+                        {sessionEnded ? "Đã kết thúc" : sessionExpired ? "Hết giờ" : `⏱ Còn ${formatDuration(remainingSeconds ?? 0)}`}
+                      </span>
+                      {!sessionEnded && !sessionExpired && (
+                        <button type="button" onClick={finishSession} className="btn-ghost btn-sm" disabled={submitting || groupSubmitting}>
+                          Kết thúc bài
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <button type="button" onClick={startSession} className="btn-primary btn-sm">Bắt đầu thi</button>
                   )}
@@ -874,10 +1071,7 @@ export default function PythonArena({
               <textarea
                 id="arena-python-code"
                 value={code}
-                onChange={(event) => {
-                  setCode(event.target.value);
-                  setAttemptCode(problem.id, event.target.value);
-                }}
+                onChange={(event) => setAttemptCode(problem.id, event.target.value)}
                 onKeyDown={editIndentation}
                 onScroll={(event) => {
                   if (gutterRef.current) gutterRef.current.scrollTop = event.currentTarget.scrollTop;
@@ -887,7 +1081,7 @@ export default function PythonArena({
                 autoCorrect="off"
                 maxLength={20000}
                 wrap="off"
-                disabled={!!activeCollection && (sessionStartedAt === null || sessionExpired)}
+                disabled={sessionEnded || (!!activeCollection && (sessionStartedAt === null || sessionExpired))}
                 className="min-h-72 min-w-0 flex-1 resize-y overflow-auto bg-transparent p-4 font-mono text-sm leading-6 text-emerald-100 caret-amber-300 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
@@ -896,6 +1090,12 @@ export default function PythonArena({
             {groupSubmissionMessage && <p className="alert-ok mt-3" role="status">{groupSubmissionMessage}</p>}
             {loggedIn && (
               <div className="mt-4 space-y-3">
+                {sessionEnded && (
+                  <div className="alert-ok flex flex-wrap items-center justify-between gap-3">
+                    <span>Đã kết thúc bài. Code và điểm đã được lưu lại.</span>
+                    <button type="button" onClick={restartSession} className="btn-ghost btn-sm">Làm lại</button>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
@@ -905,6 +1105,16 @@ export default function PythonArena({
                   >
                     {submitting ? "Đang nộp..." : "Nộp bài và lưu điểm"}
                   </button>
+                  {sessionStartedAt && !sessionEnded && (
+                    <button
+                      type="button"
+                      onClick={finishSession}
+                      disabled={submitting || groupSubmitting}
+                      className="btn-ghost btn-sm !border-rose-200 !text-rose-700 hover:!border-rose-400"
+                    >
+                      Kết thúc bài (nộp sớm)
+                    </button>
+                  )}
                   {hasCompleteTestRun && <span className="text-sm text-ink/60">Tạm tính: {Math.floor(problem.points * passedCount / problem.testCases.length)}/{problem.points} điểm</span>}
                   {!hasCompleteTestRun && <span className="text-sm text-ink/60">Chạy hết testcase để bật nút nộp bài.</span>}
                 </div>

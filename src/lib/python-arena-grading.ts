@@ -61,3 +61,21 @@ export async function upsertProblemSubmission(
   }
   return recordUpdated;
 }
+
+// Lưu lại phần code người dùng đã làm, tách riêng với điểm tốt nhất trên bảng xếp hạng.
+export async function saveProblemDraft(
+  tx: Prisma.TransactionClient,
+  input: { userId: string; problemCode: string; code: string },
+) {
+  await tx.pythonProblemDraft.upsert({
+    where: {
+      userId_problemCode: { userId: input.userId, problemCode: input.problemCode },
+    },
+    update: { code: input.code },
+    create: {
+      userId: input.userId,
+      problemCode: input.problemCode,
+      code: input.code,
+    },
+  });
+}

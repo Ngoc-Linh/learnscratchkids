@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ApiError, handler, json, readBody, requireUser } from "@/lib/api";
 import { db, isDatabaseConfigured } from "@/lib/db";
-import { gradePythonProblem, upsertProblemSubmission } from "@/lib/python-arena-grading";
+import { gradePythonProblem, saveProblemDraft, upsertProblemSubmission } from "@/lib/python-arena-grading";
 import { findPythonProblemByCode } from "@/lib/python-arena-server";
 
 export const dynamic = "force-dynamic";
@@ -30,13 +30,17 @@ export const POST = handler(async (req) => {
   }
 
   const grade = gradePythonProblem(problem, body.testResults);
-  const recordUpdated = await db.$transaction((tx) => upsertProblemSubmission(tx, {
-    userId: user.id,
-    problem,
-    code: body.code,
-    elapsedMs: body.elapsedMs,
-    score: grade.score,
-  }));
+  const recordUpdated = await db.$transaction(async (tx) => {
+    const updated = await upsertProblemSubmission(tx, {
+      userId: user.id,
+      problem,
+      code: body.code,
+      elapsedMs: body.elapsedMs,
+      score: grade.score,
+    });
+    await saveProblemDraft(tx, { userId: user.id, problemCode: problem.code, code: body.code });
+    return updated;
+  });
 
   return json({
     ...grade,

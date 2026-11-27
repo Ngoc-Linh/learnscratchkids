@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ApiError, handler, json, readBody, requireUser } from "@/lib/api";
 import { db, isDatabaseConfigured } from "@/lib/db";
-import { gradePythonProblem, upsertProblemSubmission, type PythonTestResult } from "@/lib/python-arena-grading";
+import { gradePythonProblem, saveProblemDraft, upsertProblemSubmission, type PythonTestResult } from "@/lib/python-arena-grading";
 import { parsePythonProblemIds, parsePythonExamples, parsePythonTestCases } from "@/lib/python-arena";
 
 export const dynamic = "force-dynamic";
@@ -53,8 +53,9 @@ export const POST = handler(async (req) => {
   if (new Set(problems.map((problem) => problem.code)).size !== problems.length) {
     throw new ApiError("Một số bài trong nhóm trùng mã, không thể lưu kết quả", 409);
   }
-  if (body.answers.length !== problems.length) {
-    throw new ApiError("Hãy nộp đủ lời giải cho mọi bài trong nhóm", 422);
+  // Nộp sớm được phép nộp một phần bài đã chạy xong testcase.
+  if (body.answers.length > problems.length) {
+    throw new ApiError("Số bài nộp vượt quá số bài trong nhóm", 422);
   }
 
   const problemByCode = new Map(problems.map((problem) => [problem.code, problem]));
@@ -97,7 +98,8 @@ export const POST = handler(async (req) => {
   });
 
   const totalScore = graded.reduce((sum, item) => sum + item.grade.score, 0);
-  const maxScore = graded.reduce((sum, item) => sum + item.grade.maxScore, 0);
+  // Luôn dùng tổng điểm của cả nhóm để kết quả nộp sớm vẫn hiển thị đúng thang điểm.
+  const maxScore = problems.reduce((sum, problem) => sum + problem.points, 0);
 
   const result = await db.$transaction(async (tx) => {
     for (const item of graded) {
@@ -107,6 +109,11 @@ export const POST = handler(async (req) => {
         code: item.code,
         elapsedMs: body.elapsedMs,
         score: item.grade.score,
+      });
+      await saveProblemDraft(tx, {
+        userId: user.id,
+        problemCode: item.problem.code,
+        code: item.code,
       });
     }
 
@@ -148,6 +155,8 @@ export const POST = handler(async (req) => {
     totalScore,
     maxScore,
     recordUpdated: result,
+    answeredCount: graded.length,
+    totalProblemCount: problems.length,
     results: graded.map((item) => ({ problemCode: item.problem.code, ...item.grade })),
   }, result ? 201 : 200);
 });
