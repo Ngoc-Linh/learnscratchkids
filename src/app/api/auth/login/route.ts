@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { db } from "@/lib/db";
+import { db, isDatabaseConfigured } from "@/lib/db";
 import { setSession } from "@/lib/auth";
 import { handler, json, readBody, ApiError } from "@/lib/api";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
@@ -11,6 +11,9 @@ const schema = z.object({
 });
 
 export const POST = handler(async (req) => {
+  if (!isDatabaseConfigured()) {
+    throw new ApiError("Local chưa được cấu hình DATABASE_URL. Hãy cấu hình kết nối PostgreSQL trong .env rồi khởi động lại ứng dụng.", 503);
+  }
   const body = await readBody(req, schema);
 
   const user = await db.user.findUnique({ where: { phone: body.phone } });

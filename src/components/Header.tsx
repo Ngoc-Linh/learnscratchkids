@@ -4,8 +4,10 @@ import { getUser } from "@/lib/auth";
 import { SITE } from "@/lib/site";
 import LogoutButton from "./LogoutButton";
 import ActiveNavLink from "./ActiveNavLink";
+import MobileMenu from "./MobileMenu";
 
 const NAV = [
+  { href: "/dau-truong", label: "Đấu trường Python" },
   { href: "/khoa-hoc", label: "Khóa học" },
   { href: "/huong-dan-giai-de", label: "Hướng dẫn giải đề" },
   { href: "/san-pham", label: "Sản phẩm" },
@@ -85,26 +87,20 @@ export default function Header() {
           </Link>
         </nav>
 
-        {/* Mobile (không cần JS) */}
-        <details className="group relative xl:hidden">
-          <summary className="btn-ghost btn-sm cursor-pointer list-none whitespace-nowrap rounded-full text-lg">☰ Menu</summary>
-          <div className="absolute right-0 mt-3 flex w-72 flex-col gap-3 rounded-3xl border border-ink/5 bg-white p-5 shadow-[0_20px_50px_-20px_rgba(30,42,74,0.35)]">
-            {NAV.map((n) => (
-              <ActiveNavLink key={n.href} href={n.href} className="whitespace-nowrap rounded-lg px-3 py-2 font-display text-lg font-bold">
-                {n.label}
-              </ActiveNavLink>
-            ))}
-            <hr className="border-ink/10" />
-            <div className="flex flex-col gap-3">
-              <Suspense fallback={<AccountFallback />}>
-                <HeaderAccount user={user} />
-              </Suspense>
-            </div>
+        {/* Mobile menu (mượt mà, tự đóng khi chọn mục) */}
+        <MobileMenu
+          navItems={NAV}
+          accountContent={
+            <Suspense fallback={<AccountFallback />}>
+              <HeaderAccount user={user} />
+            </Suspense>
+          }
+          cta={
             <Link href="/dang-ky-hoc?hoc-thu=1" className="btn-primary btn-sm whitespace-nowrap">
               Đăng ký học thử
             </Link>
-          </div>
-        </details>
+          }
+        />
       </div>
     </header>
   );

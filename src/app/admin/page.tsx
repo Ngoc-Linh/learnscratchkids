@@ -12,8 +12,11 @@ import {
 import { formatDate } from "@/lib/client";
 import { AccountManager, CreateAccountForm, EnrollmentStatus, ReviewForm } from "@/components/AdminPanel";
 import AdminGuideArticles from "@/components/AdminGuideArticles";
+import PythonArenaImporter from "@/components/PythonArenaImporter";
+import PythonArenaManager from "@/components/PythonArenaManager";
 import ManagementDashboard from "@/components/ManagementDashboard";
 import LogoutButton from "@/components/LogoutButton";
+import { parsePythonExamples, parsePythonProblemIds, parsePythonTestCases } from "@/lib/python-arena";
 
 export const metadata: Metadata = { title: "Quản trị", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -23,7 +26,7 @@ export default async function AdminPage() {
   if (!user) redirect("/dang-nhap?next=/admin");
   if (user.role !== "ADMIN") notFound();
 
-  const [enrollments, submissions, redemptions, users, guideArticles, enrollmentCount, trialCount, newTrialCount] = await Promise.all([
+  const [enrollments, submissions, redemptions, users, guideArticles, pythonGroups, pythonExams, enrollmentCount, trialCount, newTrialCount] = await Promise.all([
     db.enrollment.findMany({ orderBy: { createdAt: "desc" }, take: 100 }),
     db.submission.findMany({
       orderBy: [{ reviewedAt: { sort: "asc", nulls: "first" } }, { updatedAt: "desc" }],
@@ -40,6 +43,14 @@ export default async function AdminPage() {
       select: { id: true, name: true, phone: true, role: true, isActive: true, stars: true, createdAt: true },
     }),
     db.guideArticle.findMany({ orderBy: { updatedAt: "desc" } }),
+    db.pythonExerciseGroup.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        _count: { select: { problems: true } },
+        problems: { orderBy: { createdAt: "asc" } },
+      },
+    }),
+    db.pythonArenaExam.findMany({ orderBy: { createdAt: "asc" } }),
     db.enrollment.count(),
     db.enrollment.count({ where: { isTrial: true } }),
     db.enrollment.count({ where: { isTrial: true, status: "NEW" } }),
@@ -75,6 +86,7 @@ export default async function AdminPage() {
             ["#tong-quan", "Tổng quan đăng ký", "◷"],
             ["#tai-khoan", "Tài khoản", "♙"],
             ["#bai-huong-dan", "Bài hướng dẫn", "▤"],
+            ["#python-arena-import", "Đấu trường Python", "⌘"],
             ["#dang-ky-hoc", "Đăng ký học", "＋"],
             ["#bai-nop", "Bài nộp", "⌁"],
             ["#doi-qua", "Đổi quà", "☆"],
@@ -182,6 +194,57 @@ export default async function AdminPage() {
           </p>
         </div>
         <AdminGuideArticles articles={guideArticles} />
+      </section>
+
+      <section id="python-arena-import" className="scroll-mt-28">
+        <div className="mb-4">
+          <p className="text-sm font-extrabold uppercase tracking-widest text-scratch-600">Đấu trường</p>
+          <h2 className="mt-1 text-3xl">Quản lý bài tập và kỳ thi Python</h2>
+          <p className="mt-2 max-w-3xl text-ink/60">
+            Nhập đề từ Word, thêm/sửa/xóa bài tập và quản lý kỳ thi gồm các bài được chọn.
+          </p>
+        </div>
+        <PythonArenaImporter
+          groups={pythonGroups.map((group) => ({
+            id: group.id,
+            title: group.title,
+            sourceFile: group.sourceFile,
+            createdAt: group.createdAt.toISOString(),
+            problemsCount: group._count.problems,
+          }))}
+        />
+        <div className="mt-6">
+          <PythonArenaManager
+            groups={pythonGroups.map((group) => ({
+              id: group.id,
+              title: group.title,
+              problems: group.problems.map((problem) => ({
+                id: problem.id,
+                code: problem.code,
+                title: problem.title,
+                category: problem.category,
+                difficulty: problem.difficulty === "Khá" || problem.difficulty === "Trung bình"
+                  ? problem.difficulty
+                  : "Dễ",
+                groupName: group.title,
+                points: problem.points,
+                description: problem.description,
+                examples: parsePythonExamples(problem.examples),
+                starterCode: problem.starterCode,
+                testCases: parsePythonTestCases(problem.testCases),
+              })),
+            }))}
+            exams={pythonExams.map((exam) => ({
+              id: exam.id,
+              code: exam.code,
+              title: exam.title,
+              category: exam.category,
+              durationMinutes: exam.durationMinutes,
+              problemIds: parsePythonProblemIds(exam.problemIds),
+              description: exam.description,
+            }))}
+          />
+        </div>
       </section>
 
       <section id="dang-ky-hoc" className="scroll-mt-28">

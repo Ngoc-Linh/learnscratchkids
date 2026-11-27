@@ -30,7 +30,6 @@ export default function PythonSubmission({
   const [inputPrompt, setInputPrompt] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState("");
   const [note, setNote] = useState(initialNote);
-  const [authorName, setAuthorName] = useState("");
   const [output, setOutput] = useState("");
   const [problem, setProblem] = useState("");
   const [outputTab, setOutputTab] = useState<"terminal" | "problems">("terminal");
@@ -160,7 +159,6 @@ export default function PythonSubmission({
       lessonNo: PYTHON_LESSON_NO,
       pythonCode: code,
       note: note || undefined,
-      ...(!loggedIn ? { authorName } : {}),
     });
     setSubmitting(false);
     if (!res.ok) {
@@ -292,19 +290,7 @@ export default function PythonSubmission({
             Bài sẽ được nộp với tên <strong className="text-ink">{userName}</strong>.
           </p>
         ) : !loggedIn ? (
-          <div className="mb-4">
-            <label htmlFor="python-author-name" className="label">Tên hiển thị</label>
-            <input
-              id="python-author-name"
-              value={authorName}
-              onChange={(event) => setAuthorName(event.target.value)}
-              maxLength={60}
-              autoComplete="nickname"
-              className="input"
-              placeholder="Khách"
-            />
-            <p className="mt-1 text-sm text-ink/60">Để trống để nộp bài với tên Khách.</p>
-          </div>
+          <p className="mb-4 text-sm text-ink/70">Đăng nhập để nộp bài và lưu kết quả vào tài khoản.</p>
         ) : (
           <p className="mb-4 text-sm text-ink/70">
             Bạn cần hoàn tất đăng ký khóa học Python để nộp bài.{" "}
@@ -313,7 +299,7 @@ export default function PythonSubmission({
             </a>
           </p>
         )}
-        {(!loggedIn || canSubmit) && (
+        {loggedIn && canSubmit && (
           <>
             <label htmlFor="python-note" className="label">Ghi chú cho giáo viên (không bắt buộc)</label>
             <textarea
@@ -337,8 +323,8 @@ export default function PythonSubmission({
         )}
         {!loggedIn && (
           <p className="mt-3 text-sm text-ink/60">
-            <a href="/dang-nhap?next=/san-pham#python" className="font-bold text-scratch-700 underline">Đăng nhập</a>
-            {" "}để lưu bài trong tài khoản và nhận sao.
+            <a href="/dang-nhap?next=/san-pham%23python" className="font-bold text-scratch-700 underline">Đăng nhập</a>
+            {" "}để nộp bài.
           </p>
         )}
       </div>

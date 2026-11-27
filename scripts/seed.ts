@@ -1,6 +1,7 @@
 import { db } from "../src/lib/db";
 import { isValidPhone, normalizePhone } from "../src/lib/phone";
 import { createGuideSeedArticles } from "../src/lib/guide-seed";
+import { PYTHON_EXAMS, PYTHON_PROBLEMS } from "../src/lib/python-arena";
 import bcrypt from "bcryptjs";
 
 async function main() {
@@ -44,6 +45,51 @@ async function main() {
       await db.guideArticle.createMany({ data: createGuideSeedArticles() });
     }
     await db.appSetting.create({ data: { key: seedKey, value: "true" } });
+  }
+
+  const arenaSeedKey = "python-arena-content-seeded";
+  if (!(await db.appSetting.findUnique({ where: { key: arenaSeedKey } }))) {
+    await db.$transaction(async (tx) => {
+      const group = await tx.pythonExerciseGroup.create({
+        data: { title: "Bài tập mẫu", sourceFile: "scratchkids-default-seed" },
+      });
+      const problemIds = new Map<string, string>();
+      for (const problem of PYTHON_PROBLEMS) {
+        const existing = await tx.pythonArenaProblem.findUnique({ where: { code: problem.code } });
+        const saved = existing ?? await tx.pythonArenaProblem.create({
+          data: {
+            id: problem.id,
+            code: problem.code,
+            title: problem.title,
+            category: problem.category,
+            difficulty: problem.difficulty,
+            points: problem.points,
+            description: problem.description,
+            examples: problem.examples,
+            starterCode: problem.starterCode,
+            testCases: problem.testCases,
+            groupId: group.id,
+          },
+        });
+        problemIds.set(problem.id, saved.id);
+      }
+
+      for (const exam of PYTHON_EXAMS) {
+        const existing = await tx.pythonArenaExam.findUnique({ where: { code: exam.code } });
+        if (existing) continue;
+        await tx.pythonArenaExam.create({
+          data: {
+            code: exam.code,
+            title: exam.title,
+            category: exam.category,
+            durationMinutes: exam.durationMinutes,
+            problemIds: exam.problemIds.map((id) => problemIds.get(id)).filter((id): id is string => !!id),
+            description: exam.description,
+          },
+        });
+      }
+      await tx.appSetting.create({ data: { key: arenaSeedKey, value: "true" } });
+    });
   }
 }
 

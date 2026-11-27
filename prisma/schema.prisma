@@ -25,36 +25,37 @@ enum CourseTrack {
 }
 
 model User {
-  id           String       @id @default(uuid())
-  phone        String?      @unique
-  email        String?      @unique
-  name         String
-  passwordHash String
-  role         UserRole     @default(USER)
-  isActive     Boolean      @default(true)
-  stars        Int          @default(0)
-  createdAt    DateTime     @default(now())
-  enrollments  Enrollment[]
-  projects     Project[]
-  comments     Comment[]
-  hearts       Heart[]
-  votes        Vote[]
-  submissions  Submission[]
-  redemptions  Redemption[]
+  id                     String                  @id @default(uuid())
+  phone                  String?                 @unique
+  email                  String?                 @unique
+  name                   String
+  passwordHash           String
+  role                   UserRole                @default(USER)
+  isActive               Boolean                 @default(true)
+  stars                  Int                     @default(0)
+  createdAt              DateTime                @default(now())
+  enrollments            Enrollment[]
+  projects               Project[]
+  comments               Comment[]
+  hearts                 Heart[]
+  votes                  Vote[]
+  submissions            Submission[]
+  redemptions            Redemption[]
+  pythonArenaSubmissions PythonArenaSubmission[]
 }
 
 model Student {
-  id         String        @id @default(uuid())
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
+  id         String           @id @default(uuid())
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
   childName  String
   parentName String
   phone      String
   age        Int
   track      CourseTrack
-  status     String        @default("ACTIVE")
+  status     String           @default("ACTIVE")
   classId    String?
-  class      CourseClass?  @relation(fields: [classId], references: [id], onDelete: SetNull)
+  class      CourseClass?     @relation(fields: [classId], references: [id], onDelete: SetNull)
   invoices   TuitionInvoice[]
 
   @@index([childName])
@@ -94,9 +95,9 @@ model TuitionInvoice {
 }
 
 model TuitionPayment {
-  id            String        @id @default(uuid())
-  receiptNumber String        @unique
-  receivedAt    DateTime      @default(now())
+  id            String         @id @default(uuid())
+  receiptNumber String         @unique
+  receivedAt    DateTime       @default(now())
   amount        Int
   method        String
   note          String?
@@ -202,35 +203,89 @@ model Submission {
   @@index([reviewedAt])
 }
 
+model PythonExerciseGroup {
+  id         String               @id @default(uuid())
+  title      String
+  sourceFile String?
+  createdAt  DateTime             @default(now())
+  problems   PythonArenaProblem[]
+
+  @@index([createdAt])
+}
+
+model PythonArenaProblem {
+  id          String              @id @default(uuid())
+  code        String              @unique
+  title       String
+  category    String
+  difficulty  String
+  points      Int
+  description String              @db.Text
+  examples    Json
+  starterCode String              @default("")
+  testCases   Json
+  groupId     String
+  createdAt   DateTime            @default(now())
+  group       PythonExerciseGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+}
+
+model PythonArenaExam {
+  id              String   @id @default(uuid())
+  code            String   @unique
+  title           String
+  category        String
+  durationMinutes Int
+  problemIds      Json
+  description     String   @db.Text
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model PythonArenaSubmission {
+  id            String   @id @default(uuid())
+  userId        String
+  problemCode   String
+  score         Int
+  elapsedMs     Int
+  submittedCode String   @db.Text
+  createdAt     DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemCode])
+  @@index([userId, score])
+}
+
 model Redemption {
-  id        String   @id @default(uuid())
-  createdAt DateTime @default(now())
-  userId    String
-  rewardId  String
+  id         String   @id @default(uuid())
+  createdAt  DateTime @default(now())
+  userId     String
+  rewardId   String
   rewardName String
-  cost      Int
-  status    String   @default("PENDING")
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cost       Int
+  status     String   @default("PENDING")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([createdAt])
   @@index([userId])
 }
 
 model GuideArticle {
-  id          String   @id @default(uuid())
+  id          String        @id @default(uuid())
   category    GuideCategory
   title       String
-  slug        String   @unique
+  slug        String        @unique
   summary     String
   prompt      String
   imageUrl    String
   imageAlt    String
   blockCode   String
-  algorithm   String[] @default([])
+  algorithm   String[]      @default([])
   explanation String
-  published   Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  published   Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
 
   @@index([published, createdAt])
 }

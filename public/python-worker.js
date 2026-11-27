@@ -12,6 +12,45 @@ self.onmessage = async (event) => {
     return;
   }
 
+  if (event.data.type === "run-tests") {
+    const testCases = event.data.testCases ?? [];
+    for (let index = 0; index < testCases.length; index += 1) {
+      let output = "";
+      const inputLines = (testCases[index].input ?? "").split(/\r?\n/);
+      let inputIndex = 0;
+      try {
+        Sk.configure({
+          output: (text) => { output += text; },
+          inputfunTakesPrompt: true,
+          inputfun: (prompt) => {
+            output += prompt ?? "";
+            if (inputIndex >= inputLines.length) {
+              return Promise.reject(new Error("Chương trình yêu cầu nhiều dữ liệu input hơn testcase cung cấp."));
+            }
+            return Promise.resolve(inputLines[inputIndex++]);
+          },
+          read: (path) => {
+            const file = Sk.builtinFiles.files[path];
+            if (file === undefined) throw new Error(`Không tìm thấy thư viện Python: ${path}`);
+            return file;
+          },
+        });
+
+        await Sk.misceval.asyncToPromise(() => Sk.importMainWithBody("<stdin>", false, event.data.code, true));
+        self.postMessage({ type: "test-result", index, output });
+      } catch (error) {
+        self.postMessage({
+          type: "test-result",
+          index,
+          output,
+          error: error instanceof Error ? error.toString() : String(error),
+        });
+      }
+    }
+    self.postMessage({ type: "test-done" });
+    return;
+  }
+
   if (event.data.type !== "run") return;
   try {
     Sk.configure({

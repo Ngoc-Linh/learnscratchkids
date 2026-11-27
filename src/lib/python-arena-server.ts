@@ -1,0 +1,79 @@
+import { db } from "@/lib/db";
+import {
+  PYTHON_PROBLEMS,
+  parsePythonExamples,
+  parsePythonProblemIds,
+  parsePythonTestCases,
+  type PythonProblem,
+} from "@/lib/python-arena";
+import type { PythonExam } from "@/lib/python-arena";
+
+type StoredPythonProblem = {
+  id: string;
+  code: string;
+  title: string;
+  category: string;
+  difficulty: string;
+  points: number;
+  description: string;
+  examples: unknown;
+  starterCode: string;
+  testCases: unknown;
+};
+
+function mapStoredProblem(problem: StoredPythonProblem, groupName: string): PythonProblem {
+  const difficulty = problem.difficulty === "Khá" || problem.difficulty === "Trung bình"
+    ? problem.difficulty
+    : "Dễ";
+  return {
+    ...problem,
+    difficulty,
+    groupName,
+    examples: parsePythonExamples(problem.examples),
+    testCases: parsePythonTestCases(problem.testCases),
+  };
+}
+
+export async function listImportedPythonGroups() {
+  const groups = await db.pythonExerciseGroup.findMany({
+    orderBy: { createdAt: "desc" },
+    include: { problems: { orderBy: { createdAt: "asc" } } },
+  });
+  return groups.map((group) => ({
+    id: group.id,
+    title: group.title,
+    sourceFile: group.sourceFile,
+    createdAt: group.createdAt.toISOString(),
+    problems: group.problems.map((problem) => mapStoredProblem(problem, group.title)),
+  }));
+}
+
+export async function listPythonArenaContent() {
+  const [groups, storedExams] = await Promise.all([
+    listImportedPythonGroups(),
+    db.pythonArenaExam.findMany({ orderBy: { createdAt: "asc" } }),
+  ]);
+  return {
+    problems: groups.flatMap((group) => group.problems),
+    exams: storedExams.map((exam): PythonExam => ({
+      id: exam.id,
+      code: exam.code,
+      title: exam.title,
+      category: exam.category,
+      durationMinutes: exam.durationMinutes,
+      problemIds: parsePythonProblemIds(exam.problemIds),
+      description: exam.description,
+    })),
+  };
+}
+
+export async function findPythonProblemByCode(code: string): Promise<PythonProblem | null> {
+  const stored = await db.pythonArenaProblem.findUnique({
+    where: { code },
+    include: { group: { select: { title: true } } },
+  });
+  if (stored) return mapStoredProblem(stored, stored.group.title);
+  return process.env.DATABASE_URL?.trim()
+    ? null
+    : PYTHON_PROBLEMS.find((problem) => problem.code === code) ?? null;
+}

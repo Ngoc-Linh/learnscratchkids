@@ -49,30 +49,26 @@ export default function ScrollEffects() {
       main.querySelectorAll<HTMLElement>(".home-hero").forEach((element) => motionObserver?.observe(element));
 
       const observeContent = () => {
+        // Khi trang mới load, đặt tất cả phần tử thành visible để tránh ẩn toàn bộ nội dung
+        // do [data-reveal="hidden"] trong CSS (opacity: 0). Hiệu ứng reveal vẫn được duy trì
+        // qua Intersection Observer khi người dùng cuộn chuột.
         main.querySelectorAll<HTMLElement>("article.card, .stagger-children > *, .build-copy, .build-token").forEach((element, index) => {
           if (element.hasAttribute("data-reveal")) return;
-          const isVisible = element.getBoundingClientRect().top < window.innerHeight * 0.9;
-          element.setAttribute("data-reveal", isVisible ? "visible" : "hidden");
-          if (!isVisible) {
-            const staggerParent = element.parentElement?.classList.contains("stagger-children");
-            const buildParent = element.parentElement?.classList.contains("build-scene");
-            if (staggerParent) {
-              element.style.setProperty("--reveal-delay", `${(index % 6) * 55}ms`);
-            } else if (buildParent) {
-              const buildTokens = element.parentElement?.querySelectorAll(".build-token");
-              const tokenIndex = buildTokens ? Array.from(buildTokens).indexOf(element) : 0;
-              element.style.setProperty("--reveal-delay", `${tokenIndex * 130}ms`);
-            }
-            revealObserver?.observe(element);
+          const staggerParent = element.parentElement?.classList.contains("stagger-children");
+          const buildParent = element.parentElement?.classList.contains("build-scene");
+          if (staggerParent) {
+            element.style.setProperty("--reveal-delay", `${(index % 6) * 55}ms`);
+          } else if (buildParent) {
+            const buildTokens = element.parentElement?.querySelectorAll(".build-token");
+            const tokenIndex = buildTokens ? Array.from(buildTokens).indexOf(element) : 0;
+            element.style.setProperty("--reveal-delay", `${tokenIndex * 130}ms`);
           }
+          element.setAttribute("data-reveal", "visible");
         });
 
         scrollImages = Array.from(main.querySelectorAll<HTMLImageElement>("img:not([data-scroll-static])"));
         scrollImages.forEach((image) => {
-          if (image.hasAttribute("data-scroll-image")) return;
-          const isVisible = image.getBoundingClientRect().top < window.innerHeight * 1.05;
-          image.setAttribute("data-scroll-image", isVisible ? "visible" : "hidden");
-          if (!isVisible) imageObserver?.observe(image);
+          image.setAttribute("data-scroll-image", "visible");
         });
         parallaxElements = Array.from(main.querySelectorAll<HTMLElement>("[data-scroll-parallax]"));
       };

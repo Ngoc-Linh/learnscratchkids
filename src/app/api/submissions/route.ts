@@ -18,7 +18,6 @@ const schema = z
     lessonNo: z.coerce.number().int().min(1).max(100),
     link: z.string().trim().max(400).optional(),
     pythonCode: z.string().max(20000, "Mã Python tối đa 20.000 ký tự").optional(),
-    authorName: z.string().trim().max(60, "Tên hiển thị tối đa 60 ký tự").optional(),
     note: z.string().trim().max(300, "Ghi chú tối đa 300 ký tự").optional(),
   })
   .superRefine((body, ctx) => {
@@ -58,40 +57,23 @@ export const POST = handler(async (req) => {
   const user = await getUser();
   const body = await readBody(req, schema);
   const isPythonSubmission = body.courseSlug === PYTHON_COURSE_SLUG;
-  if (!user && !isPythonSubmission) {
-    throw new ApiError("Bạn cần đăng nhập để nộp bài cho khóa học", 401);
-  }
+  if (!user) throw new ApiError("Bạn cần đăng nhập để nộp bài", 401);
   if (!isPythonSubmission && !getLesson(body.courseSlug, body.lessonNo)) {
     throw new ApiError("Bài học không tồn tại", 404);
   }
-  if (user) {
-    const enrollment = await db.enrollment.findFirst({
-      where: {
-        userId: user.id,
-        courseSlug: isPythonSubmission ? PYTHON_ENROLLMENT_COURSE_SLUG : body.courseSlug,
-        status: "ENROLLED",
-      },
-      select: { id: true },
-    });
-    if (!enrollment) {
-      throw new ApiError("Bạn cần hoàn tất đăng ký khóa học trước khi nộp bài", 403);
-    }
+  const enrollment = await db.enrollment.findFirst({
+    where: {
+      userId: user.id,
+      courseSlug: isPythonSubmission ? PYTHON_ENROLLMENT_COURSE_SLUG : body.courseSlug,
+      status: "ENROLLED",
+    },
+    select: { id: true },
+  });
+  if (!enrollment) {
+    throw new ApiError("Bạn cần hoàn tất đăng ký khóa học trước khi nộp bài", 403);
   }
 
-  const displayName = user?.name ?? (body.authorName?.trim() || "Khách");
-  if (!user) {
-    await db.submission.create({
-      data: {
-        courseSlug: body.courseSlug,
-        lessonNo: body.lessonNo,
-        authorName: displayName,
-        link: null,
-        pythonCode: body.pythonCode,
-        note: body.note || null,
-      },
-    });
-    return json({ ok: true, created: true, authorName: displayName, starsEarned: 0 }, 201);
-  }
+  const displayName = user.name;
 
   const key = { userId_courseSlug_lessonNo: { userId: user.id, courseSlug: body.courseSlug, lessonNo: body.lessonNo } };
 
