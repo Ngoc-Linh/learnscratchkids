@@ -10,12 +10,14 @@ import type { PythonExam } from "@/lib/python-arena";
 
 type StoredPythonProblem = {
   id: string;
+  groupId: string;
   code: string;
   title: string;
   category: string;
   difficulty: string;
   points: number;
   description: string;
+  hint: string | null;
   examples: unknown;
   starterCode: string;
   testCases: unknown;
@@ -29,6 +31,8 @@ function mapStoredProblem(problem: StoredPythonProblem, groupName: string): Pyth
     ...problem,
     difficulty,
     groupName,
+    groupId: problem.groupId,
+    hint: problem.hint ?? undefined,
     examples: parsePythonExamples(problem.examples),
     testCases: parsePythonTestCases(problem.testCases),
   };

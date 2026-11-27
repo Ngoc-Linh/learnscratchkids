@@ -10,8 +10,10 @@ export type PythonProblem = {
   difficulty: "Dễ" | "Trung bình" | "Khá";
   category: string;
   groupName: string;
+  groupId?: string;
   points: number;
   description: string;
+  hint?: string;
   examples: string[];
   starterCode: string;
   testCases: PythonTestCase[];

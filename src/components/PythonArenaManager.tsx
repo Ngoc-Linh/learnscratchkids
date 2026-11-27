@@ -27,6 +27,7 @@ type ProblemForm = {
   difficulty: PythonProblem["difficulty"];
   points: string;
   description: string;
+  hint: string;
   examples: string;
   starterCode: string;
   testCases: string;
@@ -49,6 +50,7 @@ const emptyProblem = (groupId: string): ProblemForm => ({
   difficulty: "Dễ",
   points: "10",
   description: "",
+  hint: "",
   examples: "",
   starterCode: "",
   testCases: '[\n  { "input": "", "expected": "" }\n]',
@@ -97,6 +99,7 @@ export default function PythonArenaManager({
       difficulty: problem.difficulty,
       points: String(problem.points),
       description: problem.description,
+      hint: problem.hint ?? "",
       examples: problem.examples.join("\n"),
       starterCode: problem.starterCode,
       testCases: JSON.stringify(problem.testCases, null, 2),
@@ -280,7 +283,7 @@ export default function PythonArenaManager({
               <h3 className="font-display text-xl font-extrabold">{problemId ? "Sửa bài tập" : "Thêm bài tập"}</h3>
               {problemId && <button type="button" className="text-sm font-bold text-scratch-700 underline" onClick={() => { setProblemId(null); setProblemForm(emptyProblem(groups[0]?.id ?? "")); }}>Hủy sửa</button>}
             </div>
-            <label className="block text-sm font-bold">Mã bài<input required disabled={!!problemId} value={problemForm.code} onChange={(event) => setProblemForm({ ...problemForm, code: event.target.value })} className="input !text-base" /></label>
+            <label className="block text-sm font-bold">Mã bài<input required value={problemForm.code} onChange={(event) => setProblemForm({ ...problemForm, code: event.target.value })} className="input !text-base" /></label>
             <label className="block text-sm font-bold">Tên bài<input required value={problemForm.title} onChange={(event) => setProblemForm({ ...problemForm, title: event.target.value })} className="input !text-base" /></label>
             <label className="block text-sm font-bold">Nhóm bài<select required value={problemForm.groupId} onChange={(event) => setProblemForm({ ...problemForm, groupId: event.target.value })} className="input !text-base">{groups.map((group) => <option key={group.id} value={group.id}>{group.title}</option>)}</select></label>
             <div className="grid grid-cols-2 gap-3">
@@ -289,6 +292,7 @@ export default function PythonArenaManager({
             </div>
             <label className="block text-sm font-bold">Điểm<input required type="number" min="1" max="1000" value={problemForm.points} onChange={(event) => setProblemForm({ ...problemForm, points: event.target.value })} className="input !text-base" /></label>
             <label className="block text-sm font-bold">Nội dung đề<textarea required rows={4} value={problemForm.description} onChange={(event) => setProblemForm({ ...problemForm, description: event.target.value })} className="input !text-base" /></label>
+            <label className="block text-sm font-bold">Gợi ý làm bài (hiển thị cho học viên khi làm bài)<textarea rows={3} value={problemForm.hint} onChange={(event) => setProblemForm({ ...problemForm, hint: event.target.value })} className="input !text-base" /></label>
             <label className="block text-sm font-bold">Ví dụ (mỗi dòng một ví dụ)<textarea rows={3} value={problemForm.examples} onChange={(event) => setProblemForm({ ...problemForm, examples: event.target.value })} className="input !text-base" /></label>
             <label className="block text-sm font-bold">Mã khởi đầu<textarea rows={5} value={problemForm.starterCode} onChange={(event) => setProblemForm({ ...problemForm, starterCode: event.target.value })} className="input !text-base font-mono" /></label>
             <label className="block text-sm font-bold">Testcase (JSON: mảng input/expected)<textarea required rows={7} value={problemForm.testCases} onChange={(event) => setProblemForm({ ...problemForm, testCases: event.target.value })} className="input !text-base font-mono" /></label>

@@ -7,6 +7,7 @@ type ImportedProblem = {
   difficulty: "Dễ" | "Trung bình" | "Khá";
   points: number;
   description: string;
+  hint: string;
   examples: string[];
   starterCode: string;
   testCases: { input: string; expected: string }[];
@@ -95,9 +96,13 @@ export async function importPythonExercises(
     const section = converted.value.slice(heading.end, end);
     const marker = /Khi\s+chạy\s+đúng\s*:?/i.exec(section);
     const statementHtml = marker ? section.slice(0, marker.index) : section;
-    const statementLines = htmlText(statementHtml).split("\n").map((line) => line.trim()).filter(Boolean);
+    const hintMarker = /(?:Gợi\s+ý(?:\s+(?:làm bài|giải bài))?|Hướng\s+dẫn)\s*:?/i.exec(statementHtml);
+    const descriptionHtml = hintMarker ? statementHtml.slice(0, hintMarker.index) : statementHtml;
+    const hintHtml = hintMarker ? statementHtml.slice(hintMarker.index + hintMarker[0].length) : "";
+    const statementLines = htmlText(descriptionHtml).split("\n").map((line) => line.trim()).filter(Boolean);
     const examples = statementLines.filter((line) => /^Ví dụ\s*:/i.test(line));
     const description = statementLines.filter((line) => !/^Ví dụ\s*:/i.test(line)).join("\n").trim();
+    const hint = htmlText(hintHtml);
     const stars = (heading.title.match(/★/g) ?? []).length;
     const difficulty: ImportedProblem["difficulty"] = stars >= 3 ? "Khá" : stars === 2 ? "Trung bình" : "Dễ";
 
@@ -108,6 +113,7 @@ export async function importPythonExercises(
       difficulty,
       points: Math.max(10, stars * 10),
       description: description || heading.title,
+      hint,
       examples,
       starterCode: "# Viết lời giải Python của bạn ở đây\n",
       testCases: extractTestCases(section),

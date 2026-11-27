@@ -86,10 +86,11 @@ export default function PythonArena({
       }, 0)
     : 0;
   const executionProblemCount = Object.values(results).filter((result) => !!result.error).length + (runError ? 1 : 0);
-  const groupedProblems: Record<string, PythonProblem[]> = {};
+  const groupedProblems: Record<string, { groupName: string; items: PythonProblem[] }> = {};
   for (const item of problems) {
-    if (!groupedProblems[item.groupName]) groupedProblems[item.groupName] = [];
-    groupedProblems[item.groupName].push(item);
+    const groupId = item.groupId ?? item.groupName;
+    if (!groupedProblems[groupId]) groupedProblems[groupId] = { groupName: item.groupName, items: [] };
+    groupedProblems[groupId].items.push(item);
   }
 
   useEffect(() => {
@@ -379,54 +380,48 @@ export default function PythonArena({
               </div>
             </div>
             {problems.length === 0 && <p className="card text-center text-ink/60">Chưa có bài tập nào được đăng.</p>}
-            {Object.entries(groupedProblems).map(([groupName, items]) => (
-              <section key={groupName} className="space-y-3" aria-label={`Nhóm ${groupName}`}>
-                <div className="flex items-center justify-between gap-2 px-1">
-                  <h3 className="font-display text-xl font-extrabold">{groupName}</h3>
+            {Object.entries(groupedProblems).map(([, { groupName, items }]) => (
+              <article key={groupName} className="card !p-5" aria-label={`Nhóm ${groupName}`}>
+                <header className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display text-2xl font-extrabold">{groupName}</h3>
                   <span className="chip bg-scratch-50 text-scratch-700">{items.length} bài</span>
-                </div>
-                <div className="grid gap-4 md:grid-cols-2">
-                  {items.map((item) => {
+                </header>
+                <ol className="mt-3 divide-y divide-ink/10">
+                  {items.map((item, index) => {
                     const isSelected = selectedId === item.id;
                     const hasResults = isSelected && Object.keys(results).length > 0 && !running;
                     return (
-                      <article
-                        key={item.id}
-                        className={`card flex flex-col !p-5 transition ${isSelected ? "ring-2 ring-scratch-300" : ""}`}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="text-xs font-extrabold uppercase tracking-widest text-scratch-600">
-                              {item.code} · {item.category}
-                            </p>
-                            <h4 className="mt-1 font-display text-2xl font-extrabold">{item.title}</h4>
+                      <li key={item.id} className={`flex flex-wrap items-center justify-between gap-3 py-4 ${isSelected ? "rounded-xl bg-scratch-50 px-3" : ""}`}>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-extrabold uppercase tracking-widest text-scratch-600">
+                            Bài {index + 1} · {item.code} · {item.category} · {item.difficulty}
+                          </p>
+                          <h4 className="mt-1 font-display text-xl font-extrabold">{item.title}</h4>
+                          <p className="mt-1 line-clamp-2 text-sm text-ink/65">{item.description}</p>
+                          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-ink/60">
+                            <span>⭐ {item.points} điểm</span>
+                            <span>🧪 {item.testCases.length} testcase</span>
+                            {hasResults && (
+                              <span className={passedCount === item.testCases.length ? "font-bold text-emerald-700" : "font-bold text-amber-700"}>
+                                {passedCount}/{item.testCases.length} đạt
+                              </span>
+                            )}
                           </div>
-                          <span className="chip shrink-0 bg-amber-50 text-amber-800">{item.difficulty}</span>
-                        </div>
-                        <p className="mt-3 line-clamp-2 flex-1 text-sm text-ink/65">{item.description}</p>
-                        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink/65">
-                          <span>⭐ {item.points} điểm</span>
-                          <span>🧪 {item.testCases.length} testcase</span>
-                          {hasResults && (
-                            <span className={passedCount === item.testCases.length ? "font-bold text-emerald-700" : "font-bold text-amber-700"}>
-                              {passedCount}/{item.testCases.length} đạt
-                            </span>
-                          )}
                         </div>
                         <button
                           type="button"
                           onClick={() => selectProblem(item.id)}
                           aria-label={`Xem đề ${item.title}`}
                           aria-pressed={isSelected}
-                          className={`mt-5 self-start ${isSelected ? "btn-ghost btn-sm" : "btn-primary btn-sm"}`}
+                          className={isSelected ? "btn-ghost btn-sm" : "btn-primary btn-sm"}
                         >
                           {isSelected && practiceProblemOpened ? "Đang xem đề" : "Xem đề →"}
                         </button>
-                      </article>
+                      </li>
                     );
                   })}
-                </div>
-              </section>
+                </ol>
+              </article>
             ))}
           </section>
         )}
@@ -545,6 +540,12 @@ export default function PythonArena({
               </div>
             </div>
             <p className="mt-4 whitespace-pre-line text-ink/75">{problem.description}</p>
+            {problem.hint && (
+              <div className="mt-4 rounded-2xl bg-amber-50 p-4 border border-amber-100">
+                <h3 className="font-display text-base text-amber-800 flex items-center gap-2">💡 Gợi ý</h3>
+                <p className="mt-1 text-sm text-amber-700 whitespace-pre-line">{problem.hint}</p>
+              </div>
+            )}
             {problem.examples.length > 0 && (
               <div className="mt-4 rounded-2xl bg-brand-50 p-4">
                 <h3 className="font-display text-base">Ví dụ</h3>

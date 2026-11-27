@@ -7,6 +7,7 @@ export const pythonProblemSchema = z.object({
   difficulty: z.enum(["Dễ", "Trung bình", "Khá"]),
   points: z.number().int().min(1).max(1000),
   description: z.string().trim().min(1).max(5000),
+  hint: z.string().trim().max(1000).optional(),
   examples: z.array(z.string().trim().min(1).max(1000)).max(30),
   starterCode: z.string().max(20000),
   testCases: z.array(z.object({
@@ -16,7 +17,7 @@ export const pythonProblemSchema = z.object({
   groupId: z.string().min(1),
 });
 
-export const updatePythonProblemSchema = pythonProblemSchema.omit({ code: true }).partial()
+export const updatePythonProblemSchema = pythonProblemSchema.partial()
   .refine((body) => Object.keys(body).length > 0, "Không có thông tin cần cập nhật");
 
 export const pythonExamSchema = z.object({

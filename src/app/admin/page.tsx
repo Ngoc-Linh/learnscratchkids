@@ -229,6 +229,7 @@ export default async function AdminPage() {
                 groupName: group.title,
                 points: problem.points,
                 description: problem.description,
+                hint: problem.hint ?? "",
                 examples: parsePythonExamples(problem.examples),
                 starterCode: problem.starterCode,
                 testCases: parsePythonTestCases(problem.testCases),

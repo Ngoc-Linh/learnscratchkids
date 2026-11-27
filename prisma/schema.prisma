@@ -221,6 +221,7 @@ model PythonArenaProblem {
   difficulty  String
   points      Int
   description String              @db.Text
+  hint        String?             @db.Text
   examples    Json
   starterCode String              @default("")
   testCases   Json

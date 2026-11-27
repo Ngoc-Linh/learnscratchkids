@@ -68,8 +68,8 @@ export default function Header() {
         </Link>
 
         {/* Desktop */}
-        <nav className="hidden min-w-0 items-center gap-1 xl:flex 2xl:gap-2">
-          <div className="flex min-w-0 items-center gap-1">
+        <nav className="hidden items-center gap-1 xl:flex 2xl:gap-2 whitespace-nowrap">
+          <div className="flex items-center gap-3">
             {NAV.map((n) => (
               <ActiveNavLink key={n.href} href={n.href} className="whitespace-nowrap rounded-full px-3 py-2 font-display text-base font-bold 2xl:px-4 2xl:text-lg">
                 {n.label}
