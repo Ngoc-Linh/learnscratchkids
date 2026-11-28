@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-
 type LeaderboardEntry = {
   rank: number;
   name: string;
@@ -61,22 +59,20 @@ export default function LeaderboardSidebar({ leaderboard, loading, error }: Prop
 
   return (
     <aside className="card !p-4 sm:!p-6 space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-extrabold uppercase tracking-widest text-amber-600">
-            🏆 Thành tích
-          </p>
-          <h2 className="mt-1 text-xl font-display font-extrabold">Bảng xếp hạng</h2>
-        </div>
-        <Link
-          href="/dau-truong?tab=leaderboard"
-          className="text-xs font-bold text-scratch-700 underline"
-        >
-          Xem đầy đủ
-        </Link>
+      <div>
+        <p className="text-xs font-extrabold uppercase tracking-widest text-amber-600">
+          🏆 Thành tích
+        </p>
+        <h2 className="mt-1 text-xl font-display font-extrabold">Bảng xếp hạng</h2>
+        <p className="mt-1 text-xs text-ink/50">
+          Top 1–10 ở đầu danh sách · cuộn xuống để xem các hạng tiếp theo.
+        </p>
       </div>
 
-      <ol className="divide-y divide-ink/10">
+      <ol
+        className="lb-scroll h-[30rem] divide-y divide-ink/10 overflow-y-auto pr-1 sm:h-[40rem]"
+        aria-label="Bảng xếp hạng đấu trường Python"
+      >
         {leaderboard.map((entry) => {
           const isTop3 = entry.rank <= 3;
           const medal = MEDALS[entry.rank - 1];

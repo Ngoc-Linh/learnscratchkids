@@ -2112,3 +2112,221 @@ summary {
     transition: none;
   }
 }
+
+/* Sân chơi chuỗi hạt chữ */
+.sp-train {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-end;
+  overflow-x: auto;
+  padding: 1.75rem 0.25rem 0.75rem;
+}
+.sp-bead {
+  display: inline-flex;
+  min-width: 3.25rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  border: 2px solid #2b63a6;
+  border-radius: 0.75rem;
+  background: #fff;
+  padding: 0.4rem 0.5rem;
+  line-height: 1.1;
+}
+.sp-bead.is-selected {
+  background: #ffb27a;
+  border-color: #b8541c;
+}
+.sp-bead.is-highlight {
+  border-style: dashed;
+  border-color: #e0a100;
+  background: #fff8e1;
+}
+.sp-bead.is-picked {
+  background: #dff3e5;
+  border-color: #2e7d4f;
+}
+.sp-input {
+  border: 2px solid #2b63a6;
+  border-radius: 0.625rem;
+  padding: 0.35rem 0.65rem;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 1rem;
+  text-align: center;
+  background: #fff;
+}
+.sp-input:focus,
+.sp-select:focus {
+  outline: 3px solid rgba(43, 99, 166, 0.25);
+  outline-offset: 1px;
+}
+.sp-select {
+  border: 2px solid #ffb27a;
+  border-radius: 0.5rem;
+  background: #2c3b4e;
+  color: #ffb27a;
+  padding: 0.1rem 0.35rem;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 1rem;
+}
+.sp-match {
+  min-height: 3.25rem;
+  width: 100%;
+  border: 2px solid rgba(31, 43, 58, 0.12);
+  border-radius: 0.75rem;
+  background: #fff;
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+  transition: border-color 0.2s, background 0.2s;
+}
+.sp-match:hover:not(:disabled) {
+  border-color: #2b63a6;
+  background: #eef3fa;
+}
+.sp-match.is-selected {
+  border-color: #b8541c;
+  background: #ffe9d6;
+}
+.sp-match.is-matched {
+  border-color: #2e7d4f;
+  background: #dff3e5;
+  cursor: default;
+}
+.sp-flip {
+  perspective: 1200px;
+  min-height: 22rem;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.sp-flip-inner {
+  position: relative;
+  width: 100%;
+  min-height: 22rem;
+  transform-style: preserve-3d;
+  transition: transform 0.5s;
+}
+.sp-flip.is-flipped .sp-flip-inner {
+  transform: rotateY(180deg);
+}
+.sp-flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 1rem;
+  border: 2px solid rgba(31, 43, 58, 0.12);
+  background: #fff;
+  padding: 1.25rem;
+  overflow: auto;
+}
+.sp-flip-back {
+  transform: rotateY(180deg);
+  background: #18233b;
+  color: #f3efe6;
+  border-color: #18233b;
+}
+
+/* Bảng xếp hạng: khung cố định, cuộn để xem các hạng tiếp theo */
+.lb-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(43, 99, 166, 0.45) transparent;
+}
+.lb-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.lb-scroll::-webkit-scrollbar-track {
+  background: rgba(31, 43, 58, 0.04);
+  border-radius: 999px;
+}
+.lb-scroll::-webkit-scrollbar-thumb {
+  background: rgba(43, 99, 166, 0.45);
+  border-radius: 999px;
+}
+.lb-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(43, 99, 166, 0.7);
+}
+
+/* Đấu trường Python trên trang chủ */
+.arena-home {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 2rem;
+  border: 1px solid rgba(17, 26, 49, 0.06);
+  background:
+    radial-gradient(circle at 12% 18%, rgba(255, 138, 31, 0.16), transparent 22rem),
+    radial-gradient(circle at 88% 80%, rgba(76, 151, 255, 0.18), transparent 24rem),
+    linear-gradient(160deg, #fffdfa 0%, #f6f9ff 55%, #fff7ed 100%);
+  padding: 2.75rem 1.25rem 2.25rem;
+  box-shadow: 0 24px 60px -40px rgba(17, 26, 49, 0.45);
+}
+.arena-home-glow {
+  position: absolute;
+  right: -4rem;
+  top: -6rem;
+  width: 17rem;
+  height: 17rem;
+  border-radius: 999px;
+  background: rgba(43, 99, 166, 0.13);
+  filter: blur(60px);
+  pointer-events: none;
+}
+.arena-home-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(17, 26, 49, 0.06);
+  padding: 0.35rem 0.9rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #b8541c;
+}
+.arena-home-accent {
+  background: linear-gradient(100deg, #f97316, #e11d48);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.arena-home-desc {
+  color: rgba(31, 43, 58, 0.62);
+  font-size: 1rem;
+  line-height: 1.7;
+}
+.arena-home-features > span {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(43, 99, 166, 0.14);
+  background: rgba(255, 255, 255, 0.78);
+  padding: 0.45rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #24354d;
+  box-shadow: 0 6px 18px -12px rgba(17, 26, 49, 0.45);
+}
+.arena-home-tabs {
+  border-radius: 1.25rem;
+  background: rgba(255, 255, 255, 0.72);
+  padding: 0.4rem;
+  box-shadow: 0 12px 32px -24px rgba(17, 26, 49, 0.5);
+}
+.arena-home-tabs button {
+  border-radius: 1rem;
+}
+.arena-home-tabs button[aria-selected="true"] {
+  background: linear-gradient(120deg, #f97316, #e11d48);
+  color: #fff;
+  box-shadow: 0 12px 24px -12px rgba(225, 29, 72, 0.6);
+}
+.arena-home-tabs button[aria-selected="false"] {
+  color: rgba(31, 43, 58, 0.6);
+}
+
+@media (min-width: 640px) {
+  .arena-home {
+    padding: 3.5rem 2rem 3rem;
+  }
+}

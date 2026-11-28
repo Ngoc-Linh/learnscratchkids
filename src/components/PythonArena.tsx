@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { sendJson } from "@/lib/client";
 import type { PythonExam, PythonPracticeArticle, PythonProblem } from "@/lib/python-arena";
 import LeaderboardSidebar from "./LeaderboardSidebar";
+import StringPlayground from "./StringPlayground";
 
 type TestResult = {
   output: string;
@@ -23,7 +24,7 @@ type ProblemAttempt = {
   results: Record<number, TestResult>;
 };
 
-type ArenaSection = "problems" | "exams";
+type ArenaSection = "problems" | "playground" | "exams";
 type ResultTab = "terminal" | "problems" | "testcases";
 
 type LeaderboardEntry = {
@@ -81,12 +82,14 @@ export default function PythonArena({
   articles = [],
   loggedIn,
   userName,
+  hideIntro = false,
 }: {
   problems: PythonProblem[];
   exams: PythonExam[];
   articles?: PythonPracticeArticle[];
   loggedIn: boolean;
   userName?: string;
+  hideIntro?: boolean;
 }) {
   const [section, setSection] = useState<ArenaSection>("problems");
   const [selectedId, setSelectedId] = useState(problems[0]?.id ?? "");
@@ -111,6 +114,7 @@ export default function PythonArena({
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [leaderboardError, setLeaderboardError] = useState("");
+  const [leaderboardRefreshKey, setLeaderboardRefreshKey] = useState(0);
   const [runMode, setRunMode] = useState<"none" | "tests" | "interactive">("none");
   const [interactiveCaseIndex, setInteractiveCaseIndex] = useState(0);
   const [interactiveOutput, setInteractiveOutput] = useState("");
@@ -343,7 +347,7 @@ export default function PythonArena({
       active = false;
       controller.abort();
     };
-  }, [section]);
+  }, [section, leaderboardRefreshKey]);
 
   function stopWorker() {
     workerRef.current?.terminate();
@@ -861,28 +865,51 @@ export default function PythonArena({
 
   const tabs: { id: ArenaSection; label: string; count?: number }[] = [
     { id: "problems", label: "Bài tập", count: problems.length },
+    { id: "playground", label: "Sân chơi" },
     { id: "exams", label: "Kỳ thi", count: exams.length },
   ];
 
   return (
     <div className="container-page py-8 sm:py-12">
-      <section className="overflow-hidden rounded-[2rem] bg-[#111a31] text-white shadow-[0_24px_70px_-35px_rgba(17,26,49,0.75)]">
-        <div className="relative px-6 py-8 sm:px-10 sm:py-10">
-          <div className="absolute -right-10 -top-20 h-64 w-64 rounded-full bg-scratch-500/20 blur-3xl" aria-hidden="true" />
-          <p className="relative text-sm font-extrabold uppercase tracking-[0.18em] text-orange-300">🐍 ScratchKids · Python</p>
-          <h1 className="relative mt-3 text-4xl sm:text-5xl">Đấu trường Python</h1>
-          <p className="relative mt-3 max-w-2xl text-base text-white/70 sm:text-lg">
-            Luyện giải bài tập theo nhóm, thi có tính giờ và xem thứ hạng học viên.
-          </p>
-          <div className="relative mt-6 flex flex-wrap gap-2 text-sm font-bold">
-            <span className="rounded-full bg-white/10 px-4 py-2">⚡ Chấm testcase tự động</span>
-            <span className="rounded-full bg-white/10 px-4 py-2">⏱ Tính thời gian làm bài</span>
-            <span className="rounded-full bg-white/10 px-4 py-2">🎯 {problems.length} bài tập</span>
+      {!hideIntro && (
+        <section className="overflow-hidden rounded-[2rem] bg-[#111a31] text-white shadow-[0_24px_70px_-35px_rgba(17,26,49,0.75)]">
+          <div className="relative px-6 py-8 sm:px-10 sm:py-10">
+            <div className="absolute -right-10 -top-20 h-64 w-64 rounded-full bg-scratch-500/20 blur-3xl" aria-hidden="true" />
+            <p className="relative text-sm font-extrabold uppercase tracking-[0.18em] text-orange-300">🐍 ScratchKids · Python</p>
+            <h1 className="relative mt-3 text-4xl sm:text-5xl">Đấu trường Python</h1>
+            <p className="relative mt-3 max-w-2xl text-base text-white/70 sm:text-lg">
+              Luyện giải bài tập theo nhóm, thi có tính giờ và xem thứ hạng học viên.
+            </p>
+            <div className="relative mt-6 flex flex-wrap gap-2 text-sm font-bold">
+              <span className="rounded-full bg-white/10 px-4 py-2">⚡ Chấm testcase tự động</span>
+              <span className="rounded-full bg-white/10 px-4 py-2">⏱ Tính thời gian làm bài</span>
+              <span className="rounded-full bg-white/10 px-4 py-2">🎯 {problems.length} bài tập</span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {hideIntro && (
+        <div id="python-arena" className="arena-home mb-8 scroll-mt-24">
+          <div className="arena-home-glow" aria-hidden="true" />
+          <div className="relative mx-auto max-w-3xl text-center">
+            <span className="arena-home-eyebrow">🐍 SCRATCHKIDS · PYTHON</span>
+            <h2 className="section-title mt-4">
+              Đấu trường <span className="arena-home-accent">Python</span>
+            </h2>
+            <p className="arena-home-desc mx-auto mt-3 max-w-2xl">
+              Luyện giải bài tập theo nhóm, chơi Sân chơi chuỗi hạt và thi thử có tính giờ để lên bảng xếp hạng.
+            </p>
+            <div className="arena-home-features mt-6 flex flex-wrap justify-center gap-2">
+              <span>⚡ Chấm testcase tự động</span>
+              <span>🎮 Sân chơi chuỗi hạt</span>
+              <span>🏆 Lên bảng xếp hạng</span>
+            </div>
           </div>
         </div>
-      </section>
+      )}
 
-      <div className="mt-7 border-b border-ink/10">
+      <div className={hideIntro ? "arena-home-tabs" : "mt-7 border-b border-ink/10"}>
         <nav className="flex flex-wrap gap-2" aria-label="Danh mục đấu trường" role="tablist">
           {tabs.map((tab) => (
             <button
@@ -899,6 +926,11 @@ export default function PythonArena({
                 if (tab.id === "problems") {
                   setSelectedExamId(null);
                   setExamStartedAt(null);
+                } else if (tab.id === "playground") {
+                  setSelectedExamId(null);
+                  setExamStartedAt(null);
+                  setSelectedArticleId(null);
+                  setArticleStartedAt(null);
                 } else {
                   setSelectedArticleId(null);
                   setArticleStartedAt(null);
@@ -1115,6 +1147,13 @@ export default function PythonArena({
               </>
             )}
           </section>
+        )}
+
+        {section === "playground" && (
+          <StringPlayground
+            loggedIn={loggedIn}
+            onScoreSaved={() => setLeaderboardRefreshKey((key) => key + 1)}
+          />
         )}
 
         {section === "exams" && (

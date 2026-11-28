@@ -104,7 +104,7 @@ export default function ProjectCard({ project, loggedIn }: { project: ProjectVie
   }
 
   return (
-    <article className="card flex flex-col gap-3 !p-4">
+    <article className="card flex flex-col gap-3 !p-4" suppressHydrationWarning>
       <div
         ref={playerRef}
         className={`relative aspect-[4/3] overflow-hidden rounded-2xl bg-scratch-50 ${
@@ -160,7 +160,7 @@ export default function ProjectCard({ project, loggedIn }: { project: ProjectVie
           >
             {id && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={scratchThumbUrl(id)} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
+              <img src={scratchThumbUrl(id)} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" suppressHydrationWarning />
             )}
             <span className="relative rounded-full bg-white/90 px-5 py-2 font-display text-lg font-bold shadow-pop group-hover:bg-white">
               ▶ {id ? "Chơi thử" : "Mở dự án"}

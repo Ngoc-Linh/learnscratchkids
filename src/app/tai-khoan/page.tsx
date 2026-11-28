@@ -16,6 +16,7 @@ import PythonSubmission from "@/components/PythonSubmission";
 import SubmitForm from "@/components/SubmitForm";
 import RewardList from "@/components/RewardList";
 import LogoutButton from "@/components/LogoutButton";
+import { PLAYGROUND_MAX_STARS, PLAYGROUND_STATIONS } from "@/lib/string-playground-data";
 
 export const metadata: Metadata = { title: "Tài khoản của tôi", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -135,6 +136,9 @@ export default async function AccountPage() {
 
   const arenaProblemMeta = new Map(arenaProblems.map((problem) => [problem.code, problem]));
   const arenaArticleMeta = new Map(arenaArticlesMeta.map((article) => [article.id, article]));
+  const playgroundMeta = new Map<string, (typeof PLAYGROUND_STATIONS)[number]>(
+    PLAYGROUND_STATIONS.map((station) => [station.code, station]),
+  );
   const arenaScore = arenaSubmissions.reduce((total, item) => total + item.score, 0);
   const submittedCount = submissions.length + arenaSubmissions.length;
 
@@ -291,24 +295,28 @@ export default async function AccountPage() {
                 <ul className="space-y-3">
                   {arenaSubmissions.map((item) => {
                     const problem = arenaProblemMeta.get(item.problemCode);
+                    const playground = playgroundMeta.get(item.problemCode);
                     return (
                       <li key={item.id} className="rounded-xl border border-ink/5 bg-white p-4">
                         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                           <p className="font-display font-bold text-sm text-ink">
-                            {problem?.title ?? item.problemCode}{" "}
+                            {playground?.title ?? problem?.title ?? item.problemCode}{" "}
                             <span className="text-xs font-normal text-ink/50">({item.problemCode})</span>
                           </p>
                           <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
-                            {item.score}/{problem?.points ?? item.score} điểm
+                            {item.score}/{playground ? PLAYGROUND_MAX_STARS : (problem?.points ?? item.score)}{" "}
+                            {playground ? "sao" : "điểm"}
                           </span>
                         </div>
                         <p className="text-[10px] text-ink/40">
                           Nộp {formatDate(item.createdAt.toISOString())} · ⏱ {formatDuration(item.elapsedMs)}
                         </p>
-                        <details className="mt-2.5">
-                          <summary className="cursor-pointer text-xs font-bold text-scratch-700">Xem code đã nộp</summary>
-                          <pre className="mt-1.5 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-950 p-2.5 text-xs text-emerald-100">{item.submittedCode}</pre>
-                        </details>
+                        {!playground && (
+                          <details className="mt-2.5">
+                            <summary className="cursor-pointer text-xs font-bold text-scratch-700">Xem code đã nộp</summary>
+                            <pre className="mt-1.5 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-950 p-2.5 text-xs text-emerald-100">{item.submittedCode}</pre>
+                          </details>
+                        )}
                       </li>
                     );
                   })}
