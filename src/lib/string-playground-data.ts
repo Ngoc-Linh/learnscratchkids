@@ -8,6 +8,7 @@ export const PLAYGROUND_STATIONS = [
   { id: "ops", code: "SP-OPS", title: "Biến hình chuỗi" },
   { id: "loop", code: "SP-LOOP", title: "Vòng lặp duyệt chuỗi" },
   { id: "boss", code: "SP-BOSS", title: "Chung kết: Rồng Chuỗi" },
+  { id: "bee", code: "SP-BEE", title: "Ong tìm số & chữ" },
 ] as const;
 
 export type PlaygroundStationId = (typeof PLAYGROUND_STATIONS)[number]["id"];

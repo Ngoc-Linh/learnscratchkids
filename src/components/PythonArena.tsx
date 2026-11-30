@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { sendJson } from "@/lib/client";
 import type { PythonExam, PythonPracticeArticle, PythonProblem } from "@/lib/python-arena";
 import LeaderboardSidebar from "./LeaderboardSidebar";
 import StringPlayground from "./StringPlayground";
+import BeePlayground from "./BeePlayground";
 
 type TestResult = {
   output: string;
@@ -24,7 +25,7 @@ type ProblemAttempt = {
   results: Record<number, TestResult>;
 };
 
-type ArenaSection = "problems" | "playground" | "exams";
+type ArenaSection = "problems" | "playground" | "bee" | "exams";
 type ResultTab = "terminal" | "problems" | "testcases";
 
 type LeaderboardEntry = {
@@ -71,6 +72,67 @@ function formatDuration(totalSeconds: number) {
 
 function normalizeOutput(value: string) {
   return value.replace(/\r\n/g, "\n").trimEnd();
+}
+
+// Đề bài nhập từ Word thường là văn bản thuần nhiều dòng. Tách thành đoạn,
+// danh sách và nhãn Input/Output để học viên quét nhanh thay vì đọc một khối dài.
+function InlineCode({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(`[^`]+`)/g).map((part, index) =>
+        part.startsWith("`") && part.endsWith("`") && part.length > 1 ? (
+          <code key={index} className="arena-statement-code">{part.slice(1, -1)}</code>
+        ) : (
+          <span key={index}>{part}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+function renderStatement(text: string): ReactNode[] {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const blocks: ReactNode[] = [];
+  let listItems: string[] = [];
+
+  const flushList = () => {
+    if (listItems.length === 0) return;
+    const items = listItems;
+    listItems = [];
+    blocks.push(
+      <ul key={`list-${blocks.length}`} className="ml-5 list-disc space-y-1">
+        {items.map((item, index) => <li key={index}><InlineCode text={item} /></li>)}
+      </ul>,
+    );
+  };
+
+  for (const [index, line] of lines.entries()) {
+    const bullet = /^(?:[-•*]|\d+[.)])\s+(.*)$/.exec(line);
+    if (bullet) {
+      listItems.push(bullet[1]);
+      continue;
+    }
+    flushList();
+
+    const labeled = /^(Ví dụ|Input|Output|Đầu vào|Đầu ra)\s*:?\s*(.*)$/i.exec(line);
+    if (labeled) {
+      blocks.push(
+        <div key={index} className="flex flex-wrap items-start gap-2">
+          <span className="arena-statement-label">{labeled[1]}</span>
+          {labeled[2] && (
+            <pre className="min-w-0 flex-1 whitespace-pre-wrap rounded-xl bg-ink/5 px-3 py-2 font-mono text-sm text-ink/80">
+              <InlineCode text={labeled[2]} />
+            </pre>
+          )}
+        </div>,
+      );
+      continue;
+    }
+
+    blocks.push(<p key={index}><InlineCode text={line} /></p>);
+  }
+  flushList();
+  return blocks;
 }
 
 const DONE_LABEL_CLASS =
@@ -130,6 +192,9 @@ export default function PythonArena({
   const workerRef = useRef<Worker | null>(null);
   const timeoutRef = useRef<number | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
+  const problemListRef = useRef<HTMLElement | null>(null);
+  const workspaceRef = useRef<HTMLElement | null>(null);
+  const [workspaceScrollKey, setWorkspaceScrollKey] = useState(0);
   const interactiveOutputRef = useRef("");
   const interactiveProgramOutputRef = useRef("");
   const interactiveInputLinesRef = useRef<string[]>([]);
@@ -165,6 +230,8 @@ export default function PythonArena({
         .map((id) => problems.find((item) => item.id === id))
         .filter((item): item is PythonProblem => !!item)
     : [];
+  const problemIndex = problem ? collectionProblems.findIndex((item) => item.id === problem.id) : -1;
+  const completedInCollection = collectionProblems.filter((item) => hasCompleteFor(item)).length;
   const allCollectionComplete = !!activeCollection &&
     collectionProblems.length === activeCollection.problemIds.length &&
     collectionProblems.every((item) => hasCompleteFor(item)) &&
@@ -349,6 +416,11 @@ export default function PythonArena({
     };
   }, [section, leaderboardRefreshKey]);
 
+  useEffect(() => {
+    if (workspaceScrollKey === 0) return;
+    workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [workspaceScrollKey]);
+
   function stopWorker() {
     workerRef.current?.terminate();
     workerRef.current = null;
@@ -416,7 +488,7 @@ export default function PythonArena({
     }
   }
 
-  function selectProblem(id: string, isCollectionProblem = !!activeCollection) {
+  function selectProblem(id: string, isCollectionProblem = !!activeCollection, shouldScroll = true) {
     stopWorker();
     const nextProblem = problems.find(({ id: problemId }) => problemId === id);
     if (!nextProblem) return;
@@ -437,6 +509,12 @@ export default function PythonArena({
         setNow(openedAt);
       }
     }
+    if (shouldScroll) setWorkspaceScrollKey((key) => key + 1);
+  }
+
+  function goToProblem(offset: number) {
+    const next = collectionProblems[problemIndex + offset];
+    if (next) selectProblem(next.id, true);
   }
 
   function openCollection(kind: "exam" | "article", id: string) {
@@ -456,7 +534,7 @@ export default function PythonArena({
     setPracticeProblemOpened(false);
     setGroupSubmissionMessage("");
     setSessionEndedAt(null);
-    selectProblem(collection.problemIds[0], true);
+    selectProblem(collection.problemIds[0], true, false);
     const codes = collection.problemIds
       .map((id) => problems.find((item) => item.id === id)?.code)
       .filter((code): code is string => !!code);
@@ -866,6 +944,7 @@ export default function PythonArena({
   const tabs: { id: ArenaSection; label: string; count?: number }[] = [
     { id: "problems", label: "Bài tập", count: problems.length },
     { id: "playground", label: "Sân chơi" },
+    { id: "bee", label: "Ong tìm số & chữ" },
     { id: "exams", label: "Kỳ thi", count: exams.length },
   ];
 
@@ -926,7 +1005,7 @@ export default function PythonArena({
                 if (tab.id === "problems") {
                   setSelectedExamId(null);
                   setExamStartedAt(null);
-                } else if (tab.id === "playground") {
+                } else if (tab.id === "playground" || tab.id === "bee") {
                   setSelectedExamId(null);
                   setExamStartedAt(null);
                   setSelectedArticleId(null);
@@ -950,9 +1029,9 @@ export default function PythonArena({
 
       <div id="arena-tabpanel" role="tabpanel" aria-labelledby={`arena-tab-${section}`}>
         <div className="grid gap-6 lg:grid-cols-12 lg:gap-8">
-          <div className="lg:col-span-8">
+          <div className="min-w-0 lg:col-span-8">
             {section === "problems" && (
-              <section className="mt-5 space-y-4" aria-labelledby="problem-list-title">
+              <section ref={problemListRef} className="mt-5 scroll-mt-28 space-y-4" aria-labelledby="problem-list-title">
             {articles.length > 0 ? (
               <>
                 <div className="flex flex-wrap items-end justify-between gap-2">
@@ -989,7 +1068,7 @@ export default function PythonArena({
                           onClick={() => openCollection("article", article.id)}
                           className={`mt-5 ${isSelected ? "btn-ghost btn-sm" : "btn-primary btn-sm"}`}
                         >
-                          {isSelected ? "Đang xem đề" : "Xem bài tập →"}
+                          {isSelected ? "Đang xem đề" : "Mở bài tập →"}
                         </button>
                       </article>
                     );
@@ -1017,6 +1096,17 @@ export default function PythonArena({
                         <button type="button" onClick={startSession} className="btn-primary btn-sm">Bắt đầu làm bài</button>
                       )}
                     </div>
+                    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-ink/[0.03] px-4 py-3">
+                      <div className="h-2 min-w-24 flex-1 overflow-hidden rounded-full bg-ink/10">
+                        <div
+                          className="arena-progress-fill h-full rounded-full"
+                          style={{ width: `${collectionProblems.length ? (completedInCollection / collectionProblems.length) * 100 : 0}%` }}
+                        />
+                      </div>
+                      <span className="text-xs font-extrabold text-ink/60">
+                        {completedInCollection}/{collectionProblems.length} bài đã chạy xong testcase
+                      </span>
+                    </div>
                     <ol className="divide-y divide-ink/10">
                       {selectedArticle.problemIds.map((problemId, index) => {
                         const articleProblem = problems.find(({ id }) => id === problemId);
@@ -1030,8 +1120,14 @@ export default function PythonArena({
                               </p>
                               <p className="text-sm text-ink/55">
                                 {articleProblem.code} · {articleProblem.category} · {articleProblem.points} điểm
-                                {hasCompleteFor(articleProblem) && <span className="ml-2 font-bold text-emerald-700">· Đã chạy xong testcase</span>}
                               </p>
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                {hasCompleteFor(articleProblem) ? (
+                                  <span className="chip bg-emerald-100 text-emerald-800">✓ Sẵn sàng nộp</span>
+                                ) : (
+                                  <span className="chip bg-ink/5 text-ink/50">Chưa chạy testcase</span>
+                                )}
+                              </div>
                             </div>
                             <button
                               type="button"
@@ -1156,6 +1252,14 @@ export default function PythonArena({
           />
         )}
 
+        {section === "bee" && (
+          <BeePlayground
+            loggedIn={loggedIn}
+            userName={userName}
+            onScoreSaved={() => setLeaderboardRefreshKey((key) => key + 1)}
+          />
+        )}
+
         {section === "exams" && (
           <section className="mt-5 space-y-5" aria-labelledby="exam-list-title">
             <div>
@@ -1243,7 +1347,7 @@ export default function PythonArena({
           </section>
         )}
       </div>
-      <div className="lg:col-span-4">
+      <div className="min-w-0 lg:col-span-4">
         <LeaderboardSidebar leaderboard={leaderboard} loading={leaderboardLoading} error={leaderboardError} />
       </div>
     </div>
@@ -1279,24 +1383,68 @@ export default function PythonArena({
                 </span>
               </div>
             </div>
-            <p className="mt-4 whitespace-pre-line text-ink/75">{problem.description}</p>
+            <div className="arena-statement mt-4 space-y-2 text-[15px] leading-7 text-ink/75">
+              {renderStatement(problem.description)}
+            </div>
             {problem.hint && (
-              <div className="mt-4 rounded-2xl bg-amber-50 p-4 border border-amber-100">
-                <h3 className="font-display text-base text-amber-800 flex items-center gap-2">💡 Gợi ý</h3>
-                <p className="mt-1 text-sm text-amber-700 whitespace-pre-line">{problem.hint}</p>
+              <div className="mt-4 rounded-2xl border border-amber-100 bg-amber-50 p-4">
+                <h3 className="flex items-center gap-2 font-display text-base text-amber-800">💡 Gợi ý</h3>
+                <div className="arena-statement mt-1 space-y-1 text-sm leading-6 text-amber-700">
+                  {renderStatement(problem.hint)}
+                </div>
               </div>
             )}
             {problem.examples.length > 0 && (
               <div className="mt-4 rounded-2xl bg-brand-50 p-4">
                 <h3 className="font-display text-base">Ví dụ</h3>
-                <ul className="mt-1 space-y-1 text-sm text-ink/70">
-                  {problem.examples.map((example) => <li key={example}>{example}</li>)}
+                <ul className="mt-2 space-y-2 text-sm text-ink/70">
+                  {problem.examples.map((example) => (
+                    <li key={example} className="rounded-xl bg-white/70 px-3 py-2">
+                      <InlineCode text={example} />
+                    </li>
+                  ))}
                 </ul>
               </div>
             )}
           </article>
 
-          <section className="card !p-4 sm:!p-6" aria-labelledby="python-workspace-title">
+          <section ref={workspaceRef} className="card scroll-mt-32 !p-4 sm:!p-6" aria-labelledby="python-workspace-title">
+            <div className="arena-workspace-bar sticky top-[76px] z-30 -mx-4 -mt-4 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-t-3xl border-b border-ink/10 bg-white/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:-mt-6 sm:px-6">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="hidden shrink-0 rounded-lg bg-scratch-50 px-2 py-1 text-xs font-extrabold text-scratch-700 sm:inline">Bài làm</span>
+                <span className="shrink-0 text-xs font-extrabold text-ink/45">
+                  {problemIndex >= 0 ? `${problemIndex + 1}/${collectionProblems.length}` : "Luyện tập"}
+                </span>
+                <span className="truncate font-display text-sm font-extrabold text-ink/80 sm:text-base">{problem?.title}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {problemIndex >= 0 && (
+                  <>
+                    <button type="button" onClick={() => goToProblem(-1)} disabled={problemIndex === 0} className="arena-nav-btn">← Trước</button>
+                    <button type="button" onClick={() => goToProblem(1)} disabled={problemIndex === collectionProblems.length - 1} className="arena-nav-btn">Sau →</button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => problemListRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                  className="arena-nav-btn"
+                >
+                  Danh sách đề
+                </button>
+                {running ? (
+                  <button type="button" onClick={stopTests} className="arena-nav-btn !border-rose-200 !text-rose-700">■ Dừng</button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={runTests}
+                    disabled={!canRun || problem.testCases.length === 0}
+                    className="arena-nav-btn !border-scratch-300 !bg-scratch-500 !text-white disabled:!bg-scratch-200"
+                  >
+                    ▶ Chạy
+                  </button>
+                )}
+              </div>
+            </div>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 id="python-workspace-title" className="text-2xl">Bài làm của bạn</h2>
@@ -1426,7 +1574,7 @@ export default function PythonArena({
             )}
 
             <section className="mt-6 overflow-hidden rounded-2xl bg-slate-900 text-slate-100" aria-label="Kết quả chạy Python">
-              <div className="flex flex-wrap border-b border-white/10" role="tablist" aria-label="Terminal, Problems và Testcase">
+              <div className="flex overflow-x-auto border-b border-white/10" role="tablist" aria-label="Terminal, Problems và Testcase">
                 {([
                   { id: "terminal", label: "Terminal" },
                   { id: "problems", label: "Problems", count: executionProblemCount },
@@ -1440,7 +1588,7 @@ export default function PythonArena({
                     aria-selected={resultTab === tab.id}
                     aria-controls="arena-result-panel"
                     onClick={() => setResultTab(tab.id)}
-                    className={`px-4 py-3 text-sm font-bold transition ${
+                    className={`whitespace-nowrap px-4 py-3 text-sm font-bold transition ${
                       resultTab === tab.id ? "bg-white/10 text-white" : "text-white/60 hover:bg-white/5 hover:text-white"
                     }`}
                   >
@@ -1604,8 +1752,6 @@ export default function PythonArena({
                                     <p className="font-bold text-white/60">Output mong đợi</p>
                                     <pre className="mt-1 min-h-10 whitespace-pre-wrap rounded-lg bg-black/20 p-2 font-mono">{testCase.expected.trimEnd()}</pre>
                                   </div>
-
-
                                 </div>
                                 {result && (
                                   <div className="mt-3 text-sm">

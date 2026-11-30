@@ -1018,7 +1018,6 @@ export default function StringPlayground({
   const stationStartedAt = useRef(0);
 
   useEffect(() => {
-    if (!loggedIn) return;
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) setProgress(JSON.parse(raw) as Progress);
@@ -1026,7 +1025,7 @@ export default function StringPlayground({
       // Bỏ qua dữ liệu lưu bị lỗi.
     }
     setHydrated(true);
-  }, [loggedIn]);
+  }, []);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -1108,31 +1107,14 @@ export default function StringPlayground({
       [id]: { done: true, stars: Math.max(prev[id]?.stars ?? 0, stars) },
     }));
     setView({ kind: "map" });
-    if (loggedIn) void saveResult(id, stars, elapsedMs);
-  }
-
-  if (!loggedIn) {
-    return (
-      <section className="mt-5" aria-labelledby="playground-title">
-        <div className="card !p-6 sm:!p-8">
-          <div className="text-4xl" aria-hidden="true">🔒</div>
-          <h2 id="playground-title" className="mt-3 text-2xl font-display font-extrabold">
-            Sân chơi chuỗi hạt chữ
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/65">
-            Sân chơi dành cho học viên đã đăng nhập. Đăng nhập để mở các trạm, lưu tiến độ và cộng điểm
-            vào bảng xếp hạng như khi làm bài tập đấu trường.
-          </p>
-          <button
-            type="button"
-            onClick={() => (window.location.href = "/dang-nhap?next=%2Fdau-truong")}
-            className="btn-primary btn-sm mt-5 rounded-full"
-          >
-            Đăng nhập để chơi →
-          </button>
-        </div>
-      </section>
-    );
+    if (loggedIn) {
+      void saveResult(id, stars, elapsedMs);
+    } else {
+      setSaveMessage({
+        text: "Hoàn thành trạm rồi! Đăng nhập để lưu điểm lên bảng xếp hạng nhé 🏆",
+        ok: true,
+      });
+    }
   }
 
   const totalStars = STATIONS.reduce((sum, station) => sum + (progress[station.id]?.stars ?? 0), 0);
@@ -1161,11 +1143,22 @@ export default function StringPlayground({
         <div>
           <h2 id="playground-title" className="text-2xl">Sân chơi chuỗi hạt chữ</h2>
           <p className="mt-1 text-sm text-ink/60">
-            Học chuỗi Python bằng thẻ nhớ, cắt chuỗi, điền khuyết, nối thẻ và trận chung kết. Điểm và
-            tiến độ được lưu vào tài khoản của em.
+            Học chuỗi Python bằng thẻ nhớ, cắt chuỗi, điền khuyết, nối thẻ và trận chung kết. Mở là chơi,
+            không cần đăng nhập; tiến độ lưu ngay trên máy.
           </p>
         </div>
-        <span className="chip bg-amber-50 text-amber-800">⭐ {totalStars}/{STATIONS.length * 3}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="chip bg-amber-50 text-amber-800">⭐ {totalStars}/{STATIONS.length * 3}</span>
+          {!loggedIn && (
+            <button
+              type="button"
+              onClick={() => (window.location.href = "/dang-nhap?next=%2Fdau-truong")}
+              className="btn-ghost btn-sm rounded-full"
+            >
+              Đăng nhập lưu điểm 🏆
+            </button>
+          )}
+        </div>
       </div>
 
       {saveMessage && (
