@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import TeenExamLayout from "@/components/TeenExamLayout";
+import TeenExamSubmissionForm from "@/components/TeenExamSubmissionForm";
+import { getUser } from "@/lib/auth";
 import {
   getPublishedPracticeExam,
   listPublishedPracticeExams,
@@ -29,9 +31,10 @@ export default async function PracticeExamPage({ params }: Props) {
   const exam = await getPublishedPracticeExam(slug);
   if (!exam) notFound();
 
-  const [exams, content] = await Promise.all([
+  const [exams, content, user] = await Promise.all([
     listPublishedPracticeExams(),
     renderExamFile(exam),
+    getUser(),
   ]);
 
   return (
@@ -51,6 +54,11 @@ export default async function PracticeExamPage({ params }: Props) {
         <a href={exam.fileUrl} download={exam.fileName} className="btn-ghost btn-sm">Tải file Word</a>
       </div>
       <div className="teen-exam-word-content" dangerouslySetInnerHTML={{ __html: content }} />
+      <TeenExamSubmissionForm
+        practiceExamId={exam.id}
+        returnTo={`/de-thi/on-thi/${exam.id}`}
+        loggedIn={!!user}
+      />
       <div className="mt-8 border-t border-ink/10 pt-5">
         <Link href="/de-thi/on-thi" className="font-display font-bold text-scratch-700 hover:underline">
           ← Trở về bộ đề ôn thi

@@ -45,7 +45,7 @@ export default async function ExamPracticePage() {
                   <h3>{exam.title}</h3>
                   <p>{exam.fileName}</p>
                 </div>
-                <Link href={`/de-thi/on-thi/${exam.id}`} className="teen-exam-read-link">Đọc đề →</Link>
+                <Link href={`/de-thi/on-thi/${exam.id}`} className="teen-exam-read-link">Mở đề &amp; nộp bài →</Link>
               </article>
             ))}
           </div>

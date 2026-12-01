@@ -26,6 +26,11 @@ enum ExamBoard {
   M2
 }
 
+enum ExamSubmissionType {
+  SCRATCH_LINK
+  PYTHON_FILE
+}
+
 enum CourseTrack {
   SCRATCH
   PYTHON
@@ -48,6 +53,7 @@ model User {
   hearts                   Heart[]
   votes                    Vote[]
   submissions              Submission[]
+  teenExamSubmissions      TeenExamSubmission[]
   redemptions              Redemption[]
   pythonArenaSubmissions   PythonArenaSubmission[]
   pythonArticleSubmissions PythonArticleSubmission[]
@@ -361,6 +367,7 @@ model ExamFile {
   published Boolean   @default(true)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
+  submissions TeenExamSubmission[]
 
   @@index([published, year])
   @@index([board, published, year])
@@ -377,8 +384,29 @@ model PracticeExam {
   published Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  submissions TeenExamSubmission[]
 
   @@index([published, sequence])
+}
+
+model TeenExamSubmission {
+  id             String             @id @default(uuid())
+  createdAt      DateTime           @default(now())
+  userId         String
+  examFileId     String?
+  practiceExamId String?
+  type           ExamSubmissionType
+  scratchUrl     String?
+  pythonCode     String?            @db.Text
+  fileName       String?
+  note           String?            @db.VarChar(500)
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  examFile       ExamFile?          @relation(fields: [examFileId], references: [id], onDelete: Cascade)
+  practiceExam   PracticeExam?      @relation(fields: [practiceExamId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([examFileId, createdAt])
+  @@index([practiceExamId, createdAt])
 }
 
 model AppSetting {

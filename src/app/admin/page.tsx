@@ -14,6 +14,7 @@ import { AccountManager, CreateAccountForm, EnrollmentStatus, ReviewForm } from 
 import AdminGuideArticles from "@/components/AdminGuideArticles";
 import AdminExamFiles from "@/components/AdminExamFiles";
 import AdminPracticeExams from "@/components/AdminPracticeExams";
+import AdminTeenExamSubmissions from "@/components/AdminTeenExamSubmissions";
 import PythonArenaImporter from "@/components/PythonArenaImporter";
 import PythonArenaManager from "@/components/PythonArenaManager";
 import ManagementDashboard from "@/components/ManagementDashboard";
@@ -24,12 +25,44 @@ import { listAllExamFiles, listAllPracticeExams } from "@/lib/exam-files";
 export const metadata: Metadata = { title: "Quản trị", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
+async function loadTeenExamSubmissions() {
+  try {
+    const submissions = await db.teenExamSubmission.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        createdAt: true,
+        type: true,
+        scratchUrl: true,
+        fileName: true,
+        note: true,
+        user: { select: { name: true, phone: true } },
+        examFile: { select: { title: true, board: true, year: true } },
+        practiceExam: { select: { title: true, sequence: true } },
+      },
+    });
+    return { submissions, migrationMissing: false };
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error.code === "P2021" || error.code === "P2022")
+    ) {
+      console.error("[admin] teen exam submission migration is missing:", error);
+      return { submissions: [], migrationMissing: true };
+    }
+    throw error;
+  }
+}
+
 export default async function AdminPage() {
   const user = await getUser();
   if (!user) redirect("/dang-nhap?next=/admin");
   if (user.role !== "ADMIN") notFound();
 
-  const [enrollments, submissions, redemptions, users, guideArticles, examFiles, practiceExams, pythonGroups, pythonExams, pythonArticles, enrollmentCount, trialCount, newTrialCount] = await Promise.all([
+  const [enrollments, submissions, redemptions, users, guideArticles, examFiles, practiceExams, teenExamSubmissionData, pythonGroups, pythonExams, pythonArticles, enrollmentCount, trialCount, newTrialCount] = await Promise.all([
     db.enrollment.findMany({ orderBy: { createdAt: "desc" }, take: 100 }),
     db.submission.findMany({
       orderBy: [{ reviewedAt: { sort: "asc", nulls: "first" } }, { updatedAt: "desc" }],
@@ -48,6 +81,7 @@ export default async function AdminPage() {
     db.guideArticle.findMany({ orderBy: { updatedAt: "desc" } }),
     listAllExamFiles(),
     listAllPracticeExams(),
+    loadTeenExamSubmissions(),
     db.pythonExerciseGroup.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -94,6 +128,7 @@ export default async function AdminPage() {
             ["#bai-huong-dan", "Bài hướng dẫn", "▤"],
             ["#de-thi-files", "Đề thi Tin học trẻ", "▧"],
             ["#de-thi-practice-files", "Bộ đề ôn thi", "▧"],
+            ["#de-thi-submissions", "Bài nộp đề thi", "⌁"],
             ["#python-arena-import", "Đấu trường Python", "⌘"],
             ["#dang-ky-hoc", "Đăng ký học", "＋"],
             ["#bai-nop", "Bài nộp", "⌁"],
@@ -224,6 +259,20 @@ export default async function AdminPage() {
           </p>
         </div>
         <AdminPracticeExams exams={practiceExams} />
+      </section>
+
+      <section id="de-thi-submissions" className="scroll-mt-28">
+        <div className="mb-4">
+          <p className="text-sm font-extrabold uppercase tracking-widest text-scratch-600">Bài làm học viên</p>
+          <h2 className="mt-1 text-3xl">Bài nộp đề thi <span className="text-ink/45">({teenExamSubmissionData.submissions.length})</span></h2>
+          <p className="mt-2 max-w-3xl text-ink/60">
+            Xem link dự án Scratch hoặc tải file Python học viên gửi cho các đề Tin học trẻ và đề ôn thi.
+          </p>
+        </div>
+        <AdminTeenExamSubmissions
+          submissions={teenExamSubmissionData.submissions}
+          needsMigration={teenExamSubmissionData.migrationMissing}
+        />
       </section>
 
       <section id="python-arena-import" className="scroll-mt-28">

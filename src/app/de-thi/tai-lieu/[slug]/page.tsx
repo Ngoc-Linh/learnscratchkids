@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import TeenExamLayout from "@/components/TeenExamLayout";
+import TeenExamSubmissionForm from "@/components/TeenExamSubmissionForm";
+import { getUser } from "@/lib/auth";
 import { getPublishedExamFile, listPublishedExamFiles, renderExamFile } from "@/lib/exam-files";
 import { getTeenExamBoard } from "@/lib/teen-exams";
 
@@ -28,9 +30,10 @@ export default async function UploadedExamPage({ params }: Props) {
   const board = getTeenExamBoard(file.board);
   if (!board) notFound();
 
-  const [files, content] = await Promise.all([
+  const [files, content, user] = await Promise.all([
     listPublishedExamFiles(),
     renderExamFile(file),
+    getUser(),
   ]);
 
   return (
@@ -43,6 +46,11 @@ export default async function UploadedExamPage({ params }: Props) {
         <a href={file.fileUrl} download={file.fileName} className="btn-ghost btn-sm">Tải file Word</a>
       </div>
       <div className="teen-exam-word-content" dangerouslySetInnerHTML={{ __html: content }} />
+      <TeenExamSubmissionForm
+        examFileId={file.id}
+        returnTo={`/de-thi/tai-lieu/${file.id}`}
+        loggedIn={!!user}
+      />
       <div className="mt-8 border-t border-ink/10 pt-5">
         <Link href={`/de-thi/bang/${file.board.toLowerCase()}`} className="font-display font-bold text-scratch-700 hover:underline">
           ← Trở về {board.title}

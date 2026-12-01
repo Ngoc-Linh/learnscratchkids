@@ -44,6 +44,20 @@ export const POST = handler(async (req) => {
     } catch (cleanupError) {
       console.error("[admin/exam-files] failed to remove an unregistered upload:", cleanupError);
     }
+
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error.code === "P2021" || error.code === "P2022")
+    ) {
+      console.error("[admin/exam-files] database schema is missing the required exam-file fields:", error);
+      throw new ApiError(
+        "Cơ sở dữ liệu chưa được cập nhật cấu trúc đề thi. Vui lòng cấu hình kết nối migration và chạy `npx prisma migrate deploy`, sau đó thử lại.",
+        503,
+      );
+    }
+
     throw error;
   }
 });

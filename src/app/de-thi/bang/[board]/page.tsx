@@ -62,7 +62,7 @@ export default async function TeenExamBoardPage({ params }: Props) {
                   <h3>{file.title}</h3>
                   <p>{file.fileName}</p>
                 </div>
-                <Link href={`/de-thi/tai-lieu/${file.id}`} className="teen-exam-read-link">Đọc đề →</Link>
+                <Link href={`/de-thi/tai-lieu/${file.id}`} className="teen-exam-read-link">Mở đề &amp; nộp bài →</Link>
               </article>
             ))}
           </div>
