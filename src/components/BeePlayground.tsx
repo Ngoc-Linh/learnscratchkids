@@ -265,7 +265,7 @@ export default function BeePlayground({ loggedIn, userName, onScoreSaved }: Prop
     return (
       <section className="bee-scene mt-5 space-y-4" aria-labelledby="bee-title">
         <BeeHero
-          title="🐝 Ong tìm số & chữ"
+          title="🐝 Ong tìm chữ và số"
           desc="Chọn chủ đề theo lộ trình từ dễ đến khó. Mỗi chủ đề tự ra đề mới, có cả số, kí tự và từ."
         >
           <span className="bee-hero-chip">14 chủ đề · Dễ → Khó</span>
@@ -355,7 +355,7 @@ export default function BeePlayground({ loggedIn, userName, onScoreSaved }: Prop
   return (
     <section className="bee-scene mt-5 space-y-4" aria-labelledby="bee-title">
       <BeeHero
-        title="🐝 Ong tìm số & chữ"
+        title="🐝 Ong tìm chữ và số"
         desc="Kéo đáp án vào tổ ong, giúp Robot leo núi tới lâu đài để nhận Giấy khen!"
       />
 

@@ -12,11 +12,14 @@ import {
 import { formatDate } from "@/lib/client";
 import { AccountManager, CreateAccountForm, EnrollmentStatus, ReviewForm } from "@/components/AdminPanel";
 import AdminGuideArticles from "@/components/AdminGuideArticles";
+import AdminExamFiles from "@/components/AdminExamFiles";
+import AdminPracticeExams from "@/components/AdminPracticeExams";
 import PythonArenaImporter from "@/components/PythonArenaImporter";
 import PythonArenaManager from "@/components/PythonArenaManager";
 import ManagementDashboard from "@/components/ManagementDashboard";
 import LogoutButton from "@/components/LogoutButton";
 import { parsePythonExamples, parsePythonProblemIds, parsePythonTestCases } from "@/lib/python-arena";
+import { listAllExamFiles, listAllPracticeExams } from "@/lib/exam-files";
 
 export const metadata: Metadata = { title: "Quản trị", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -26,7 +29,7 @@ export default async function AdminPage() {
   if (!user) redirect("/dang-nhap?next=/admin");
   if (user.role !== "ADMIN") notFound();
 
-  const [enrollments, submissions, redemptions, users, guideArticles, pythonGroups, pythonExams, pythonArticles, enrollmentCount, trialCount, newTrialCount] = await Promise.all([
+  const [enrollments, submissions, redemptions, users, guideArticles, examFiles, practiceExams, pythonGroups, pythonExams, pythonArticles, enrollmentCount, trialCount, newTrialCount] = await Promise.all([
     db.enrollment.findMany({ orderBy: { createdAt: "desc" }, take: 100 }),
     db.submission.findMany({
       orderBy: [{ reviewedAt: { sort: "asc", nulls: "first" } }, { updatedAt: "desc" }],
@@ -43,6 +46,8 @@ export default async function AdminPage() {
       select: { id: true, name: true, phone: true, role: true, isActive: true, stars: true, createdAt: true },
     }),
     db.guideArticle.findMany({ orderBy: { updatedAt: "desc" } }),
+    listAllExamFiles(),
+    listAllPracticeExams(),
     db.pythonExerciseGroup.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -87,6 +92,8 @@ export default async function AdminPage() {
             ["#tong-quan", "Tổng quan đăng ký", "◷"],
             ["#tai-khoan", "Tài khoản", "♙"],
             ["#bai-huong-dan", "Bài hướng dẫn", "▤"],
+            ["#de-thi-files", "Đề thi Tin học trẻ", "▧"],
+            ["#de-thi-practice-files", "Bộ đề ôn thi", "▧"],
             ["#python-arena-import", "Đấu trường Python", "⌘"],
             ["#dang-ky-hoc", "Đăng ký học", "＋"],
             ["#bai-nop", "Bài nộp", "⌁"],
@@ -195,6 +202,28 @@ export default async function AdminPage() {
           </p>
         </div>
         <AdminGuideArticles articles={guideArticles} />
+      </section>
+
+      <section id="de-thi-files" className="scroll-mt-28">
+        <div className="mb-4">
+          <p className="text-sm font-extrabold uppercase tracking-widest text-scratch-600">Thư viện đề thi</p>
+          <h2 className="mt-1 text-3xl">Quản lý đề thi Tin học trẻ</h2>
+          <p className="mt-2 max-w-3xl text-ink/60">
+            Tải file Word .docx lên, chọn bảng thi và năm. Đề được công khai sẽ tự xuất hiện trong mục Tin học trẻ.
+          </p>
+        </div>
+        <AdminExamFiles files={examFiles} />
+      </section>
+
+      <section id="de-thi-practice-files" className="scroll-mt-28">
+        <div className="mb-4">
+          <p className="text-sm font-extrabold uppercase tracking-widest text-scratch-600">Bộ đề luyện tập</p>
+          <h2 className="mt-1 text-3xl">Quản lý đề ôn thi Tin học trẻ</h2>
+          <p className="mt-2 max-w-3xl text-ink/60">
+            Tải từng file Word .docx lên. Hệ thống tự đánh số đề theo thứ tự tải lên; đề công khai sẽ xuất hiện trong bộ đề ôn thi.
+          </p>
+        </div>
+        <AdminPracticeExams exams={practiceExams} />
       </section>
 
       <section id="python-arena-import" className="scroll-mt-28">

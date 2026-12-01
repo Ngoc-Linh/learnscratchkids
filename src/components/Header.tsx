@@ -2,16 +2,11 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { getUser } from "@/lib/auth";
 import { SITE } from "@/lib/site";
+import { NAV_GROUPS } from "@/lib/navigation";
 import LogoutButton from "./LogoutButton";
 import ActiveNavLink from "./ActiveNavLink";
 import MobileMenu from "./MobileMenu";
-
-const NAV = [
-  { href: "/dau-truong", label: "Đấu trường Python" },
-  { href: "/khoa-hoc", label: "Khóa học" },
-  { href: "/huong-dan-giai-de", label: "Hướng dẫn giải đề" },
-  { href: "/san-pham", label: "Sản phẩm" },
-];
+import DesktopMenu from "./DesktopMenu";
 
 type HeaderUser = Awaited<ReturnType<typeof getUser>>;
 
@@ -68,14 +63,10 @@ export default function Header() {
         </Link>
 
         {/* Desktop */}
-        <nav className="hidden items-center gap-1 xl:flex 2xl:gap-2 whitespace-nowrap">
-          <div className="flex items-center gap-3">
-            {NAV.map((n) => (
-              <ActiveNavLink key={n.href} href={n.href} className="whitespace-nowrap rounded-full px-3 py-2 font-display text-base font-bold 2xl:px-4 2xl:text-lg">
-                {n.label}
-              </ActiveNavLink>
-            ))}
-          </div>
+        <nav className="hidden items-center gap-2 xl:flex whitespace-nowrap">
+          <Suspense fallback={null}>
+            <DesktopMenu navGroups={NAV_GROUPS} />
+          </Suspense>
           <span className="mx-2 h-7 w-px shrink-0 bg-ink/10" />
           <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
             <Suspense fallback={<AccountFallback />}>
@@ -88,19 +79,21 @@ export default function Header() {
         </nav>
 
         {/* Mobile menu (mượt mà, tự đóng khi chọn mục) */}
-        <MobileMenu
-          navItems={NAV}
-          accountContent={
-            <Suspense fallback={<AccountFallback />}>
-              <HeaderAccount user={user} />
-            </Suspense>
-          }
-          cta={
-            <Link href="/dang-ky-hoc?hoc-thu=1" className="btn-primary btn-sm whitespace-nowrap">
-              Đăng ký học thử
-            </Link>
-          }
-        />
+        <Suspense fallback={null}>
+          <MobileMenu
+            navGroups={NAV_GROUPS}
+            accountContent={
+              <Suspense fallback={<AccountFallback />}>
+                <HeaderAccount user={user} />
+              </Suspense>
+            }
+            cta={
+              <Link href="/dang-ky-hoc?hoc-thu=1" className="btn-primary btn-sm whitespace-nowrap">
+                Đăng ký học thử
+              </Link>
+            }
+          />
+        </Suspense>
       </div>
     </header>
   );

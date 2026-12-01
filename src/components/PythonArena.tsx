@@ -27,6 +27,7 @@ type ProblemAttempt = {
 
 type ArenaSection = "problems" | "playground" | "bee" | "exams";
 type ResultTab = "terminal" | "problems" | "testcases";
+type PythonArenaView = "arena" | "practice";
 
 type LeaderboardEntry = {
   rank: number;
@@ -145,6 +146,7 @@ export default function PythonArena({
   loggedIn,
   userName,
   hideIntro = false,
+  view = "arena",
 }: {
   problems: PythonProblem[];
   exams: PythonExam[];
@@ -152,8 +154,9 @@ export default function PythonArena({
   loggedIn: boolean;
   userName?: string;
   hideIntro?: boolean;
+  view?: PythonArenaView;
 }) {
-  const [section, setSection] = useState<ArenaSection>("problems");
+  const [section, setSection] = useState<ArenaSection>(view === "arena" ? "bee" : "problems");
   const [selectedId, setSelectedId] = useState(problems[0]?.id ?? "");
   const [selectedExamId, setSelectedExamId] = useState<string | null>(null);
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
@@ -201,6 +204,12 @@ export default function PythonArena({
   const interactiveInputIndexRef = useRef(0);
   const interactiveUsedInputsRef = useRef<string[]>([]);
   const problem = problems.find(({ id }) => id === selectedId) ?? problems[0];
+
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    setSection(tab === "bai-tap" ? "problems" : view === "arena" ? "bee" : "problems");
+  }, [view]);
+
   // Code hiển thị luôn lấy từ attempt đã lưu (hoặc draft nạp từ server) của bài đang mở.
   const code = problem ? attempts[problem.id]?.code ?? problem.starterCode : "";
   const lineCount = code.split("\n").length;
@@ -941,12 +950,15 @@ export default function PythonArena({
     }
   }
 
-  const tabs: { id: ArenaSection; label: string; count?: number }[] = [
-    { id: "problems", label: "Bài tập", count: problems.length },
-    { id: "playground", label: "Sân chơi" },
-    { id: "bee", label: "Ong tìm số & chữ" },
-    { id: "exams", label: "Kỳ thi", count: exams.length },
-  ];
+  const tabs: { id: ArenaSection; label: string; count?: number }[] = view === "arena"
+    ? [
+        { id: "bee", label: "Ong tìm chữ và số" },
+        { id: "playground", label: "Sân chơi" },
+      ]
+    : [
+        { id: "problems", label: "Bài tập theo nhóm", count: articles.length },
+        { id: "exams", label: "Kỳ thi", count: exams.length },
+      ];
 
   return (
     <div className="container-page py-8 sm:py-12">
@@ -955,14 +967,27 @@ export default function PythonArena({
           <div className="relative px-6 py-8 sm:px-10 sm:py-10">
             <div className="absolute -right-10 -top-20 h-64 w-64 rounded-full bg-scratch-500/20 blur-3xl" aria-hidden="true" />
             <p className="relative text-sm font-extrabold uppercase tracking-[0.18em] text-orange-300">🐍 ScratchKids · Python</p>
-            <h1 className="relative mt-3 text-4xl sm:text-5xl">Đấu trường Python</h1>
+            <h1 className="relative mt-3 text-4xl sm:text-5xl">
+              {view === "arena" ? "Đấu trường Python" : "Bài tập Python"}
+            </h1>
             <p className="relative mt-3 max-w-2xl text-base text-white/70 sm:text-lg">
-              Luyện giải bài tập theo nhóm, thi có tính giờ và xem thứ hạng học viên.
+              {view === "arena"
+                ? "Khám phá thử thách Ong tìm chữ và số, hoặc rèn kỹ năng qua Sân chơi Python."
+                : "Luyện tập theo nhóm và thử sức với các kỳ thi Python có tính giờ."}
             </p>
             <div className="relative mt-6 flex flex-wrap gap-2 text-sm font-bold">
-              <span className="rounded-full bg-white/10 px-4 py-2">⚡ Chấm testcase tự động</span>
-              <span className="rounded-full bg-white/10 px-4 py-2">⏱ Tính thời gian làm bài</span>
-              <span className="rounded-full bg-white/10 px-4 py-2">🎯 {problems.length} bài tập</span>
+              {view === "arena" ? (
+                <>
+                  <span className="rounded-full bg-white/10 px-4 py-2">🐝 Ong tìm chữ và số</span>
+                  <span className="rounded-full bg-white/10 px-4 py-2">🎮 Sân chơi Python</span>
+                </>
+              ) : (
+                <>
+                  <span className="rounded-full bg-white/10 px-4 py-2">⚡ Chấm testcase tự động</span>
+                  <span className="rounded-full bg-white/10 px-4 py-2">⏱ Tính thời gian làm bài</span>
+                  <span className="rounded-full bg-white/10 px-4 py-2">🎯 {problems.length} bài tập</span>
+                </>
+              )}
             </div>
           </div>
         </section>
@@ -989,7 +1014,11 @@ export default function PythonArena({
       )}
 
       <div className={hideIntro ? "arena-home-tabs" : "mt-7 border-b border-ink/10"}>
-        <nav className="flex flex-wrap gap-2" aria-label="Danh mục đấu trường" role="tablist">
+        <nav
+          className="flex flex-wrap gap-2"
+          aria-label={view === "arena" ? "Danh mục đấu trường" : "Danh mục bài tập Python"}
+          role="tablist"
+        >
           {tabs.map((tab) => (
             <button
               key={tab.id}

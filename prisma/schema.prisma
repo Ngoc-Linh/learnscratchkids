@@ -18,6 +18,14 @@ enum GuideCategory {
   EXAM
 }
 
+enum ExamBoard {
+  A
+  B
+  D1
+  M1
+  M2
+}
+
 enum CourseTrack {
   SCRATCH
   PYTHON
@@ -339,6 +347,38 @@ model GuideArticle {
   updatedAt   DateTime      @updatedAt
 
   @@index([published, createdAt])
+}
+
+model ExamFile {
+  id        String    @id @default(uuid())
+  year      Int
+  board     ExamBoard
+  province  String
+  title     String
+  fileUrl   String
+  fileName  String
+  fileSize  Int
+  published Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([published, year])
+  @@index([board, published, year])
+  @@index([year, province])
+}
+
+model PracticeExam {
+  id        String   @id @default(uuid())
+  sequence  Int      @unique @default(autoincrement())
+  title     String
+  fileUrl   String
+  fileName  String
+  fileSize  Int
+  published Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([published, sequence])
 }
 
 model AppSetting {

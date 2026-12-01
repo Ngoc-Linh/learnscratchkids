@@ -31,9 +31,9 @@ const SLIDES: HeroSlide[] = [
     code: ["for y_tuong in projects:", "    tao_game(y_tuong)", "    chia_se()"],
   },
   {
-    label: "KHAI GIẢNG THÁNG 12",
-    title: "Lịch học linh hoạt cho cả tuần",
-    description: "Chọn lớp Scratch hoặc Python, học buổi tối trong tuần hoặc ban ngày cuối tuần.",
+    label: "LỊCH HỌC LINH HOẠT",
+    title: "Chọn lịch học phù hợp với gia đình",
+    description: "Lớp Scratch và Python có lịch buổi tối trong tuần hoặc ban ngày cuối tuần.",
     icons: ["📅", "🌙", "⭐"],
     colors: "from-violet-500 via-fuchsia-500 to-pink-400",
     code: ["chon_lich_hoc()", "gap_ban_moi()", "bat_dau_sang_tao()"],

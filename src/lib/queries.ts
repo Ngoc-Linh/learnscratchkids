@@ -2,13 +2,14 @@ import { db } from "./db";
 import { monthKey } from "./scratch";
 import type { ProjectView } from "./types";
 
-export async function listProjects(opts: { userId?: string; take?: number } = {}): Promise<ProjectView[]> {
-  const { userId, take = 30 } = opts;
+export async function listProjects(opts: { userId?: string; take?: number; skip?: number } = {}): Promise<ProjectView[]> {
+  const { userId, take = 30, skip = 0 } = opts;
   const month = monthKey();
 
   const projects = await db.project.findMany({
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take,
+    skip,
     include: { _count: { select: { hearts: true, comments: true } } },
   });
   const ids = projects.map((p) => p.id);

@@ -323,7 +323,7 @@ export default function PythonSubmission({
         )}
         {!loggedIn && (
           <p className="mt-3 text-sm text-ink/60">
-            <a href="/dang-nhap?next=/san-pham%23python" className="font-bold text-scratch-700 underline">Đăng nhập</a>
+            <a href="/dang-nhap?next=%2Fdau-truong%3Ftab%3Drunner" className="font-bold text-scratch-700 underline">Đăng nhập</a>
             {" "}để nộp bài.
           </p>
         )}

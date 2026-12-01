@@ -2,31 +2,50 @@ import type { Metadata } from "next";
 import { COURSES, LEARN_MODES } from "@/lib/courses";
 import CourseExplorer from "@/components/CourseExplorer";
 
-export const metadata: Metadata = {
-  title: "Khóa học Scratch và Python cho trẻ em",
-  description:
-    "Khám phá khóa học Scratch cơ bản, Scratch nâng cao, luyện thi Tin học trẻ và Python cho trẻ em. Xem độ tuổi, kiến thức đầu vào và nội dung từng buổi.",
-  alternates: { canonical: "/khoa-hoc" },
-};
+type Props = { searchParams: Promise<{ track?: string }> };
 
-export default function CoursesPage() {
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const { track } = await searchParams;
+  const label = track === "python" ? "Python" : track === "scratch" ? "Scratch" : "Scratch và Python";
+  return {
+    title: `Khóa học ${label} cho trẻ em`,
+    description: `Khám phá các khóa học ${label} của ScratchKids, xem độ tuổi, kiến thức đầu vào và nội dung từng buổi.`,
+    alternates: { canonical: "/khoa-hoc" },
+  };
+}
+
+export default async function CoursesPage({ searchParams }: Props) {
+  const { track } = await searchParams;
+  const courses = COURSES.filter((course) => {
+    if (track === "python") return course.level === "Python";
+    if (track === "scratch") return course.level !== "Python";
+    return true;
+  });
+  const trackTitle = track === "python" ? "Python" : track === "scratch" ? "Scratch" : "Scratch và Python";
+
   return (
     <div>
       <header className="relative isolate overflow-hidden bg-gradient-to-br from-[#fff5e9] via-white to-[#eaf4ff]">
         <div className="container-page py-14 sm:py-20">
-          <span className="chip bg-white text-brand-700 shadow-soft ring-1 ring-brand-100">LỘ TRÌNH HỌC SCRATCHKIDS</span>
-          <h1 className="mt-4 max-w-3xl text-4xl sm:text-5xl">Từ khối lệnh đầu tiên đến tự viết chương trình</h1>
+          <span className="chip bg-white text-brand-700 shadow-soft ring-1 ring-brand-100">KHÓA HỌC {trackTitle.toUpperCase()}</span>
+          <h1 className="mt-4 max-w-3xl text-4xl sm:text-5xl">
+            {track === "python" ? "Các khóa học Python" : track === "scratch" ? "Các khóa học Scratch" : "Từ khối lệnh đầu tiên đến tự viết chương trình"}
+          </h1>
           <p className="mt-4 max-w-2xl text-lg leading-8 text-ink/70 sm:text-xl">
-            Chọn hướng học phù hợp với mục tiêu của bé: bắt đầu với Scratch, phát triển dự án nâng cao, ôn luyện Tin học trẻ hoặc bước tiếp sang Python.
+            {track === "python"
+              ? "Khám phá các lộ trình học Python và chọn khóa học phù hợp với mục tiêu của bé."
+              : track === "scratch"
+                ? "Khám phá các khóa học Scratch từ nền tảng cơ bản đến nâng cao và luyện thi Tin học trẻ."
+                : "Chọn hướng học phù hợp với mục tiêu của bé: bắt đầu với Scratch, phát triển dự án nâng cao, ôn luyện Tin học trẻ hoặc bước tiếp sang Python."}
           </p>
           <a href="#danh-sach-khoa-hoc" className="btn-primary mt-7 rounded-full">
-            Khám phá 4 khóa học <span aria-hidden="true">↓</span>
+            Khám phá {courses.length} khóa học <span aria-hidden="true">↓</span>
           </a>
         </div>
       </header>
 
       <section id="danh-sach-khoa-hoc" className="container-page scroll-mt-24 py-10 sm:py-14">
-        <CourseExplorer courses={COURSES} />
+        <CourseExplorer courses={courses} />
       </section>
 
       <section className="bg-scratch-50 py-14 sm:py-20">
