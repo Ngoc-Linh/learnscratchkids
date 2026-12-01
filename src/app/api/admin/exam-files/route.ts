@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ApiError, handler, json, requireAdmin } from "@/lib/api";
 import { db } from "@/lib/db";
-import { deleteStoredExamDocx, storeExamDocx } from "@/lib/exam-files";
+import { storeExamDocx } from "@/lib/exam-files";
 
 const fileInfoSchema = z.object({
   year: z.number().int().min(2000).max(2100),
@@ -29,22 +30,19 @@ export const POST = handler(async (req) => {
   }
 
   const document = await storeExamDocx(file);
+  const id = randomUUID();
 
   try {
     const examFile = await db.examFile.create({
       data: {
+        id,
         ...values.data,
         ...document,
+        fileUrl: `/api/de-thi/files/exam/${id}`,
       },
     });
     return json({ examFile }, 201);
   } catch (error) {
-    try {
-      await deleteStoredExamDocx(document.fileUrl);
-    } catch (cleanupError) {
-      console.error("[admin/exam-files] failed to remove an unregistered upload:", cleanupError);
-    }
-
     if (
       typeof error === "object" &&
       error !== null &&

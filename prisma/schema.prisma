@@ -356,17 +356,18 @@ model GuideArticle {
 }
 
 model ExamFile {
-  id        String    @id @default(uuid())
-  year      Int
-  board     ExamBoard
-  province  String
-  title     String
-  fileUrl   String
-  fileName  String
-  fileSize  Int
-  published Boolean   @default(true)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id          String               @id @default(uuid())
+  year        Int
+  board       ExamBoard
+  province    String
+  title       String
+  fileUrl     String
+  fileName    String
+  fileSize    Int
+  fileContent Bytes?               @db.ByteA
+  published   Boolean              @default(true)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
   submissions TeenExamSubmission[]
 
   @@index([published, year])
@@ -375,15 +376,16 @@ model ExamFile {
 }
 
 model PracticeExam {
-  id        String   @id @default(uuid())
-  sequence  Int      @unique @default(autoincrement())
-  title     String
-  fileUrl   String
-  fileName  String
-  fileSize  Int
-  published Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String               @id @default(uuid())
+  sequence    Int                  @unique @default(autoincrement())
+  title       String
+  fileUrl     String
+  fileName    String
+  fileSize    Int
+  fileContent Bytes?               @db.ByteA
+  published   Boolean              @default(true)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
   submissions TeenExamSubmission[]
 
   @@index([published, sequence])

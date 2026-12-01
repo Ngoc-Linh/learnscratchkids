@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ApiError, handler, json, requireAdmin } from "@/lib/api";
 import { db } from "@/lib/db";
-import { deleteStoredExamDocx, storeExamDocx } from "@/lib/exam-files";
+import { storeExamDocx } from "@/lib/exam-files";
 
 const practiceExamSchema = z.object({
   title: z.string().trim().min(3).max(180),
@@ -23,16 +24,29 @@ export const POST = handler(async (req) => {
   }
 
   const document = await storeExamDocx(file);
+  const id = randomUUID();
   try {
     const practiceExam = await db.practiceExam.create({
-      data: { ...values.data, ...document },
+      data: {
+        id,
+        ...values.data,
+        ...document,
+        fileUrl: `/api/de-thi/files/practice/${id}`,
+      },
     });
     return json({ practiceExam }, 201);
   } catch (error) {
-    try {
-      await deleteStoredExamDocx(document.fileUrl);
-    } catch (cleanupError) {
-      console.error("[admin/practice-exams] failed to remove an unregistered upload:", cleanupError);
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error.code === "P2021" || error.code === "P2022")
+    ) {
+      console.error("[admin/practice-exams] database schema is missing the required exam-file fields:", error);
+      throw new ApiError(
+        "Cơ sở dữ liệu chưa được cập nhật cấu trúc đề ôn thi. Vui lòng chạy `npx prisma migrate deploy`, sau đó thử lại.",
+        503,
+      );
     }
     throw error;
   }

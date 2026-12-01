@@ -64,7 +64,7 @@ export default function AdminExamFiles({ files }: Props) {
           <input name="title" required minLength={3} maxLength={180} className="input" placeholder="Ví dụ: Vòng sơ khảo quốc gia" />
         </label>
         <label>
-          <span className="label">File Word .docx (tối đa 10 MB)</span>
+          <span className="label">File Word .docx (tối đa 4 MB)</span>
           <input name="file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required className="input text-base" />
         </label>
         <label>

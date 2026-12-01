@@ -66,7 +66,7 @@ export default function AdminPracticeExams({ exams }: { exams: PracticeExamRecor
           <input name="title" required minLength={3} maxLength={180} className="input" placeholder="Ví dụ: Luyện tập vòng sơ khảo" />
         </label>
         <label>
-          <span className="label">File Word .docx (tối đa 10 MB)</span>
+          <span className="label">File Word .docx (tối đa 4 MB)</span>
           <input name="file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required className="input text-base" />
         </label>
         <label className="flex items-center gap-2 self-end pb-3 text-sm font-bold">

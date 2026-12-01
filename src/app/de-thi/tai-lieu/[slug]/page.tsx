@@ -32,7 +32,7 @@ export default async function UploadedExamPage({ params }: Props) {
 
   const [files, content, user] = await Promise.all([
     listPublishedExamFiles(),
-    renderExamFile(file),
+    renderExamFile("exam", file.id),
     getUser(),
   ]);
 

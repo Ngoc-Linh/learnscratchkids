@@ -33,7 +33,7 @@ export default async function PracticeExamPage({ params }: Props) {
 
   const [exams, content, user] = await Promise.all([
     listPublishedPracticeExams(),
-    renderExamFile(exam),
+    renderExamFile("practice", exam.id),
     getUser(),
   ]);
 
